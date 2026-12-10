@@ -1,0 +1,88 @@
+name: SanaMessut Android APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Verify Gradle wrapper
+        run: test -s android/gradle/wrapper/gradle-wrapper.jar
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 36
+        run: sdkmanager --install "platforms;android-36"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check Supabase settings
+        run: |
+          test -n "$VITE_SUPABASE_URL" || {
+            echo "VITE_SUPABASE_URL secret is missing"
+            exit 1
+          }
+          test -n "$VITE_SUPABASE_ANON_KEY" || {
+            echo "VITE_SUPABASE_ANON_KEY secret is missing"
+            exit 1
+          }
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+
+      - name: Build web application
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+
+      - name: Prepare Gradle wrapper
+        run: chmod +x android/gradlew
+
+      - name: Migrate Capacitor Android project
+        run: npx --yes @capacitor/cli@9.1.0 migrate
+
+      - name: Sync Capacitor Android project
+        run: npx --yes @capacitor/cli@9.1.0 sync android
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: SanaMessut-debug-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <script>
+      // Service worker yönetimi: kendi çevrimdışı worker'ımızı kaydeder, eski sürümlerden
+      // kalan yabancı worker'ları ve önbellekleri siler. Kendi worker'ımız aktifken dokunmaz.
+      (function () {
+        if (!('serviceWorker' in navigator)) return;
+        var SW_URL = '/sw.js';
+        var reloadKey = 'sw-cleanup-reloaded';
+        var alreadyReloaded = false;
+        try { alreadyReloaded = sessionStorage.getItem(reloadKey) === '1'; } catch (e) {}
+
+        var isOurWorker = function (reg) {
+          return !!reg && ((reg.active && reg.active.scriptURL.indexOf(SW_URL) !== -1) ||
+            (reg.installing && reg.installing.scriptURL.indexOf(SW_URL) !== -1) ||
+            (reg.waiting && reg.waiting.scriptURL.indexOf(SW_URL) !== -1));
+        };
+
+        var workerSetup = navigator.serviceWorker.getRegistrations()
+          .then(function (regs) {
+            var foreignFound = false;
+            var jobs = regs.map(function (reg) {
+              if (isOurWorker(reg)) return Promise.resolve();
+              foreignFound = true;
+              return reg.unregister();
+            });
+            return Promise.all(jobs).then(function () {
+              void navigator.serviceWorker.register(SW_URL).catch(function () {});
+              return foreignFound;
+            });
+          })
+          .catch(function () { return false; });
+
+        var cacheCleanup = (window.caches && window.caches.keys)
+          ? window.caches.keys()
+              .then(function (keys) {
+                return Promise.all(keys.map(function (key) {
+                  // Kendi çevrimdışı önbelleğimiz hariç tüm eski önbellekleri sil.
+                  return key.indexOf('sanamessut-') === 0 ? Promise.resolve() : window.caches.delete(key);
+                }));
+              })
+              .catch(function () {})
+          : Promise.resolve();
+
+        Promise.all([workerSetup, cacheCleanup]).then(function (results) {
+          // Yalnızca yabancı bir worker kaldırıldıysa sayfayı bir kez yenile.
+          var foreignRemoved = results[0] === true;
+          if (foreignRemoved && !alreadyReloaded) {
+            try { sessionStorage.setItem(reloadKey, '1'); } catch (e) {}
+            var url = new URL(window.location.href);
+            url.searchParams.set('sw-repair', String(Date.now()));
+            window.location.replace(url.href);
+          } else {
+            try { sessionStorage.removeItem(reloadKey); } catch (e) {}
+          }
+        });
+      })();
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#2563eb" />
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="SanaMessut" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <link rel="icon" type="image/png" href="/icons/icon-192.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap" rel="stylesheet" />
+    <title>SanaMessut</title>
+    <meta property="og:image" content="https://bolt.new/static/og_default.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://bolt.new/static/og_default.png" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

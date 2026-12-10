@@ -1,0 +1,9 @@
+[functions.generate-word-image]
+verify_jwt = true
+
+# IMPORTANT (transfer guide):
+# After moving this project to another Bolt account, the previous account's
+# functions-deploy-state.json made deploys skip this function even though the
+# new project had nothing deployed. That stale state file is now removed from
+# the repo; if it reappears after a transfer, delete it before deploying so
+# generate-word-image gets redeployed on the new project.
