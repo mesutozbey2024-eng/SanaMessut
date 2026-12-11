@@ -35,6 +35,8 @@ export function isSystemTtsAvailable(): boolean {
 
 function waitForReady(): Promise<boolean> {
   if (readySignal) return readySignal;
+  const bridge = getBridge();
+  if (bridge?.isReady()) return Promise.resolve(true);
   readySignal = new Promise<boolean>((resolve) => {
     let settled = false;
     const timeout = window.setTimeout(() => {
@@ -49,7 +51,7 @@ function waitForReady(): Promise<boolean> {
       window.clearTimeout(timeout);
       resolve(ok);
     };
-    getBridge()?.prepare();
+    bridge?.prepare();
   });
   return readySignal;
 }
@@ -76,18 +78,22 @@ export function systemSpeak(
       const w = window as unknown as {
         __SystemTtsResult?: (id: string, ok: boolean, error: string | null) => void;
       };
-      w.__SystemTtsResult = (id, ok, error) => {
-        if (id !== callbackId) return;
+      let settled = false;
+      let timeoutId: number | null = null;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (timeoutId !== null) window.clearTimeout(timeoutId);
         w.__SystemTtsResult = undefined;
-        if (error) console.warn(`[Sistem TTS] ${error}`);
         resolve();
       };
+      w.__SystemTtsResult = (id, _ok, error) => {
+        if (id !== callbackId) return;
+        if (error) console.warn(`[Sistem TTS] ${error}`);
+        finish();
+      };
       bridge.speak(text, languageTag, rate, callbackId);
-      // Motor hiç yanıt vermezse 30 sn sonrapromise'i serbest bırak.
-      window.setTimeout(() => {
-        w.__SystemTtsResult = undefined;
-        resolve();
-      }, 30000);
+      timeoutId = window.setTimeout(finish, 30000);
     });
   });
 }

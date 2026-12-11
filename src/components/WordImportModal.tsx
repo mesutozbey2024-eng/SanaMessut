@@ -83,10 +83,11 @@ export default function WordImportModal({ onClose, defaultCategoryId = null }: W
               id="word-list"
               value={extractedText}
               onChange={(event) => setExtractedText(event.target.value)}
-              rows={10}
+              rows={18}
               placeholder={'kissa - kedi\nkoira - köpek\n\nÖRNEK CÜMLELER\nMinä näen kissan. - Ben bir kedi görüyorum.\nKoira nukkuu. - Köpek uyuyor.'}
-              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 font-mono text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              className="min-h-64 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 font-mono text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
             />
+            <p className="text-xs text-slate-500">Kelime ve örnek cümleleri tek seferde yaklaşık 500 kelimeye kadar yapıştırabilirsiniz.</p>
             <div className="flex w-full gap-3">
               <GoogleAiTranslatePanel />
               <button

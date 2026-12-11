@@ -102,20 +102,23 @@ export function speak(text: string, { language, rate, voiceURI }: SpeakOptions):
 
     utterance.onend = () => resolve();
     utterance.onerror = () => resolve();
-    window.speechSynthesis.speak(utterance);
+    const synthesis = window.speechSynthesis;
+    synthesis.cancel();
+    synthesis.resume();
+    window.setTimeout(() => synthesis.speak(utterance), 0);
   });
 }
 
-// Köşeli arayüz: Android köprüsü varsa sistem TTS'i, yoksa web speech synthesis kullanılır.
+// Android köprüsü varsa sistem TTS'i, yoksa web speech synthesis kullanılır.
 export function speakWithPreferredEngine(
   text: string,
   options: SpeakOptions,
 ): Promise<void> {
-  if (isSpeechSupported()) {
-    return speak(text, options);
-  }
   if (isSystemTtsAvailable()) {
     return systemSpeak(text, LANGUAGE_TAGS[options.language], options.rate);
+  }
+  if (isSpeechSupported()) {
+    return speak(text, options);
   }
   return Promise.resolve();
 }
