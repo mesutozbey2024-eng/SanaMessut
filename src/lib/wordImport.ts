@@ -60,20 +60,30 @@ const HEADER_KEYWORDS = new Set([
   'example_tr', 'örnek cümlenin türkçe anlamı', 'türkçe cümle',
 ]);
 
-function splitDelimitedLine(line: string): string[] {
-  return line.split(DELIMITERS).map((cell) => cell.trim());
+function splitDelimitedLine(line: string, preserveMeaningCommas = false): string[] {
+  if (!preserveMeaningCommas) return line.split(DELIMITERS).map((cell) => cell.trim());
+
+  const structuredParts = line.split(/[\t|;]/);
+  if (structuredParts.length > 1) return structuredParts.map((cell) => cell.trim());
+
+  const spacedDash = line.search(/\s[-–—]\s/);
+  if (spacedDash !== -1) {
+    return [line.slice(0, spacedDash).trim(), line.slice(spacedDash + 3).trim()];
+  }
+
+  return line.split(/[,-]/, 2).map((cell) => cell.trim());
 }
 
-function parseBasicDelimitedLines(lines: string[]): ParsedTable {
+function parseBasicDelimitedLines(lines: string[], preserveMeaningCommas = false): ParsedTable {
   if (lines.length === 0) return { headers: ['Fince', 'Türkçe'], rows: [] };
-  const firstSplit = splitDelimitedLine(lines[0]);
+  const firstSplit = splitDelimitedLine(lines[0], preserveMeaningCommas);
   const isHeaderLine = firstSplit.some((cell) => HEADER_KEYWORDS.has(cell.toLowerCase()));
   return isHeaderLine
-    ? { headers: firstSplit, rows: lines.slice(1).map(splitDelimitedLine) }
-    : { headers: ['Fince', 'Türkçe'], rows: lines.map(splitDelimitedLine) };
+    ? { headers: firstSplit, rows: lines.slice(1).map((line) => splitDelimitedLine(line, preserveMeaningCommas)) }
+    : { headers: ['Fince', 'Türkçe'], rows: lines.map((line) => splitDelimitedLine(line, preserveMeaningCommas)) };
 }
 
-function parseDelimitedText(text: string): ParsedTable {
+function parseDelimitedText(text: string, preserveMeaningCommas = false): ParsedTable {
   const lines = text
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -81,13 +91,13 @@ function parseDelimitedText(text: string): ParsedTable {
   if (lines.length === 0) return { headers: ['Fince', 'Türkçe'], rows: [] };
 
   const exampleMarker = lines.findIndex((line) => line.toLocaleUpperCase('tr-TR') === 'ÖRNEK CÜMLELER');
-  if (exampleMarker === -1) return parseBasicDelimitedLines(lines);
+  if (exampleMarker === -1) return parseBasicDelimitedLines(lines, preserveMeaningCommas);
 
-  const vocabulary = parseBasicDelimitedLines(lines.slice(0, exampleMarker));
+  const vocabulary = parseBasicDelimitedLines(lines.slice(0, exampleMarker), preserveMeaningCommas);
   const exampleLines = lines.slice(exampleMarker + 1);
-  const firstExample = splitDelimitedLine(exampleLines[0] ?? '');
+  const firstExample = splitDelimitedLine(exampleLines[0] ?? '', preserveMeaningCommas);
   const hasExampleHeader = firstExample.some((cell) => HEADER_KEYWORDS.has(cell.toLowerCase()));
-  const examples = (hasExampleHeader ? exampleLines.slice(1) : exampleLines).map(splitDelimitedLine);
+  const examples = (hasExampleHeader ? exampleLines.slice(1) : exampleLines).map((line) => splitDelimitedLine(line, preserveMeaningCommas));
   return {
     headers: [...vocabulary.headers, 'Örnek Fince cümle', 'Örnek cümlenin Türkçe anlamı'],
     rows: vocabulary.rows.map((row, index) => [...row, examples[index]?.[0] ?? '', examples[index]?.[1] ?? '']),
@@ -141,7 +151,7 @@ export function parseImportFile(text: string, format: ImportFormat): ParsedTable
   }
   if (format === 'json') return parseJsonText(trimmed);
   if (format === 'csv') return parseCsvText(trimmed);
-  return parseDelimitedText(trimmed);
+  return parseDelimitedText(trimmed, true);
 }
 
 export function guessMapping(headers: string[]): ColumnMapping {
