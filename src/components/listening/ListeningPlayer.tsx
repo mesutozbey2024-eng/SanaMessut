@@ -18,12 +18,21 @@ interface ListeningPlayerProps {
 
 export default function ListeningPlayer({ queue, settings, onBack, title, onFinish }: ListeningPlayerProps) {
   const finish = useCallback(() => onFinish?.(), [onFinish]);
-  const { index, isPlaying, play, pause, togglePlaying, goTo, lastIndex } = useListeningPlayer(queue, settings, finish);
+  const { index, isPlaying, play: startPlayback, pause, togglePlaying, goTo, lastIndex } = useListeningPlayer(queue, settings, finish);
+  const startKeepAliveAudio = useKeepAliveAudio(isPlaying);
   const [showMeaning, setShowMeaning] = useState(true);
   const word = queue[index];
   const goPrevious = useCallback(() => goTo(index - 1), [goTo, index]);
   const goNext = useCallback(() => goTo(index + 1), [goTo, index]);
-  useKeepAliveAudio(isPlaying);
+  const play = useCallback(() => {
+    startKeepAliveAudio();
+    startPlayback();
+  }, [startKeepAliveAudio, startPlayback]);
+  const handleTogglePlaying = useCallback(() => {
+    if (!isPlaying) startKeepAliveAudio();
+    togglePlaying();
+  }, [isPlaying, startKeepAliveAudio, togglePlaying]);
+
   useMediaSession({
     title: word.finnish,
     artist: word.turkish,
@@ -74,7 +83,7 @@ export default function ListeningPlayer({ queue, settings, onBack, title, onFini
         </button>
         <button
           type="button"
-          onClick={togglePlaying}
+          onClick={handleTogglePlaying}
           aria-label={isPlaying ? 'Duraklat' : 'Oynat'}
           className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-blue-700 text-white shadow-lg shadow-blue-200 transition hover:bg-blue-800"
         >
