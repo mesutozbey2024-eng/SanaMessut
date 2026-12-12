@@ -7,7 +7,7 @@ import { useLibrary } from '@/contexts/LibraryContext';
 import { describeError } from '@/lib/errors';
 import { getLearningProgress } from '@/lib/learningProgress';
 import { CATEGORY_SORT_OPTIONS } from '@/lib/categorySort';
-import { collectFolderChildren, folderBreadcrumb } from '@/lib/folderTree';
+import { collectFolderChildren, folderBreadcrumb, type FolderChild } from '@/lib/folderTree';
 import type { Category, Folder, Word } from '@/lib/vocabulary';
 import CategoryDetailPage from '@/pages/CategoryDetailPage';
 import WordsPage from '@/pages/WordsPage';
@@ -107,18 +107,7 @@ export default function LearnPage({ initialCategoryId = null }: LearnPageProps) 
   // Klasör gezinmesi başlık (header) geri tuşu ile entegre: klasördeyken
   // başlıkta klasör adı gösterilir, geri üst klasöre döner.
   const breadcrumb = folderBreadcrumb(folders, selectedFolderId);
-  const folderName = (folderId: string | null) => folderId ? folders.find((folder) => folder.id === folderId)?.name ?? '' : '';
-  const collectChildWords = (child: FolderChild): Word[] => {
-    if (child.kind === 'list') return wordsByCategory.get(child.id) ?? [];
-    const childFolderIds = [child.id, ...folders.filter((folder) => folder.parent_id === child.id).map((folder) => folder.id)];
-    return categories
-      .filter((category) => category.folder_id !== null && childFolderIds.includes(category.folder_id))
-      .flatMap((category) => wordsByCategory.get(category.id) ?? []);
-  };
-  const headerTitle = selectedFolder
-    ? selectedFolder.name
-    : 'Kelime Listeleri';
-  useAppHeader({ title: headerTitle, onBack: selectedFolder ? () => setSelectedFolderId(selectedFolder.parent_id) : undefined });
+  useAppHeader({ title: selectedFolder ? selectedFolder.name : 'Kelime Listeleri', onBack: selectedFolder ? () => setSelectedFolderId(selectedFolder.parent_id) : undefined });
 
   const runAction = async (action: () => Promise<unknown>): Promise<boolean> => {
     setError(null);
@@ -234,6 +223,7 @@ export default function LearnPage({ initialCategoryId = null }: LearnPageProps) 
       <FolderContents
         folder={selectedFolder}
         folders={folders}
+        categories={categories}
         breadcrumb={breadcrumb}
         childItems={folderChildren}
         wordsByCategory={wordsByCategory}
@@ -625,6 +615,7 @@ function CategoryEditModal({
 function FolderContents({
   folder,
   folders,
+  categories,
   breadcrumb,
   childItems,
   wordsByCategory,
@@ -634,6 +625,7 @@ function FolderContents({
 }: {
   folder: Folder;
   folders: Folder[];
+  categories: Category[];
   breadcrumb: Folder[];
   childItems: FolderChild[];
   wordsByCategory: Map<string, Word[]>;
