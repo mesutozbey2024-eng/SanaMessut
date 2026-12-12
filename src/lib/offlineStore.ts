@@ -1,4 +1,4 @@
-import type { Category, Word } from '@/lib/vocabulary';
+import type { Category, Folder, Word } from '@/lib/vocabulary';
 
 export type WordProgressPatch = Partial<
   Pick<
@@ -17,6 +17,7 @@ export type WordProgressPatch = Partial<
 export interface OfflineSnapshot {
   savedAt: string;
   categories: Category[];
+  folders: Folder[];
   words: Word[];
 }
 
@@ -26,7 +27,7 @@ export interface QueuedWordPatch {
   updatedAt: string;
 }
 
-export type OfflineMutationEntity = 'category' | 'word';
+export type OfflineMutationEntity = 'category' | 'folder' | 'word';
 export type OfflineMutationOperation = 'insert' | 'update' | 'delete';
 
 export interface QueuedOfflineMutation {
@@ -66,14 +67,15 @@ export function loadSnapshot(userId: string): OfflineSnapshot | null {
   if (!snapshot) return null;
   if (!Array.isArray(snapshot.categories) || !Array.isArray(snapshot.words)) return null;
   if (snapshot.categories.length === 0 && snapshot.words.length === 0) return null;
-  return snapshot;
+  return { folders: [], ...snapshot } as OfflineSnapshot;
 }
 
-export function saveSnapshot(userId: string, categories: Category[], words: Word[]): void {
+export function saveSnapshot(userId: string, categories: Category[], words: Word[], folders: Folder[] = []): void {
   if (categories.length === 0 && words.length === 0) return;
   writeJson(SNAPSHOT_PREFIX + userId, {
     savedAt: new Date().toISOString(),
     categories,
+    folders,
     words,
   });
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, Check } from 'lucide-react';
 import SelectionFilterFields from '@/components/SelectionFilterFields';
+import { useBackLayer } from '@/hooks/useBackLayer';
 import { type GameSetupConfig } from '@/lib/games/gameConfig';
 import type { Category, Word } from '@/lib/vocabulary';
 import type { WordListSort } from '@/lib/wordSort';
@@ -35,6 +36,7 @@ export default function GameFilterFields({ config, onChange, categories, words, 
   };
 
   const [sortOpen, setSortOpen] = useState(false);
+  useBackLayer(sortOpen, () => setSortOpen(false));
 
   return (
     <div className="space-y-4">

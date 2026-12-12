@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronDown, Settings2, Volume2 } from 'lucide-react';
+import { useBackLayer } from '@/hooks/useBackLayer';
 import { useSpeechSettings, useVoices } from '@/hooks/useSpeechSettings';
 import { speak, stopSpeech } from '@/lib/speech';
 import {
@@ -34,6 +35,7 @@ function CollapsibleSection({
   defaultOpen?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
+  useBackLayer(isOpen, () => setIsOpen(false));
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200">
       <button

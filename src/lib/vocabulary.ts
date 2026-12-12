@@ -22,6 +22,15 @@ export interface Category {
   id: string;
   name: string;
   position: number;
+  folder_id: string | null;
+  created_at: string;
+}
+
+export interface Folder {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  position: number;
   created_at: string;
 }
 

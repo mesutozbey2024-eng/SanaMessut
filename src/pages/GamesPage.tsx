@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Heart, SlidersHorizontal, XCircle } from 'lucide-react';
 import FlashcardGame from '@/components/games/FlashcardGame';
 import GameFilterFields from '@/components/games/GameFilterFields';
@@ -7,6 +7,7 @@ import ListeningGame from '@/components/games/ListeningGame';
 import ListeningSettingsPanel from '@/components/listening/ListeningSettingsPanel';
 import LearningBattery from '@/components/LearningBattery';
 import { useDismissOnOutside } from '@/hooks/useDismissOnOutside';
+import { useBackLayer } from '@/hooks/useBackLayer';
 import { useGameSettings } from '@/hooks/useGameSettings';
 import { useStoredState } from '@/hooks/useStoredState';
 import { useLibrary } from '@/contexts/LibraryContext';
@@ -52,11 +53,7 @@ interface ActiveGame {
   attempt: number;
 }
 
-interface GamesPageProps {
-  registerPanelCloser?: (closer: (() => void) | null) => void;
-}
-
-export default function GamesPage({ registerPanelCloser }: GamesPageProps) {
+export default function GamesPage() {
   const { words, categories } = useLibrary();
   const gameConfig = useGameSettings();
   const [showFilterSettings, setShowFilterSettings] = useState(false);
@@ -70,18 +67,16 @@ export default function GamesPage({ registerPanelCloser }: GamesPageProps) {
     'sanasto.listeningModes',
     { fiTrOrder: 'fi_tr', trFiOrder: 'tr_fi' },
   );
-  const closeOpenPanels = useCallback(() => {
+  // Geri tuşu için: önce açık alt akordiyon (filtreler/dinleme ayarları),
+  // sonra oyun ekranı, en son Oyunlar ana menüsü kapanır.
+  const openGamePanels = showFilterSettings || showListeningSettings;
+  useBackLayer(openGamePanels, () => {
     setShowFilterSettings(false);
     setShowListeningSettings(false);
-  }, []);
-
-  useEffect(() => {
-    registerPanelCloser?.(closeOpenPanels);
-    return () => registerPanelCloser?.(null);
-  }, [registerPanelCloser, closeOpenPanels]);
+  });
 
   const settingsRef = useRef<HTMLDivElement>(null);
-  useDismissOnOutside(settingsRef, showFilterSettings || showListeningSettings, () => {
+  useDismissOnOutside(settingsRef, openGamePanels, () => {
     setShowFilterSettings(false);
     setShowListeningSettings(false);
   });

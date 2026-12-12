@@ -23,6 +23,7 @@ import {
   DEFAULT_CATEGORY_NAMES,
   normalizeFinnish,
   type Category,
+  type Folder,
   type Word,
   type WordFormValues,
   type LearningStatus,
@@ -50,13 +51,17 @@ async function fetchAll<T>(table: string): Promise<T[]> {
 
 interface LibraryContextValue {
   categories: Category[];
+  folders: Folder[];
   categorySortMode: CategorySortMode;
   setCategorySortMode: (mode: CategorySortMode) => void;
   words: Word[];
   isLoading: boolean;
   loadError: string | null;
   reload: () => Promise<void>;
-  addCategory: (name: string) => Promise<Category | null>;
+  addCategory: (name: string, folderId?: string | null) => Promise<Category | null>;
+  addFolder: (name: string, parentId?: string | null) => Promise<Folder | null>;
+  renameFolder: (id: string, name: string) => Promise<void>;
+  deleteFolder: (id: string) => Promise<void>;
   renameCategory: (id: string, name: string) => Promise<void>;
   deleteCategory: (id: string) => Promise<void>;
   reorderCategories: (orderedIds: string[]) => Promise<void>;
@@ -127,22 +132,27 @@ function createMutation(
 
 function applyQueuedMutations(
   categories: Category[],
+  folders: Folder[],
   words: Word[],
   mutations: QueuedOfflineMutation[],
-): { categories: Category[]; words: Word[] } {
+): { categories: Category[]; folders: Folder[]; words: Word[] } {
   const categoryMap = new Map<string, Category>(categories.map((category) => [category.id, category]));
+  const folderMap = new Map<string, Folder>(folders.map((folder) => [folder.id, folder]));
   const wordMap = new Map<string, Word>(words.map((word) => [word.id, word]));
   for (const mutation of mutations) {
     if (mutation.entity === 'category') {
       if (mutation.operation === 'delete') categoryMap.delete(mutation.recordId);
       else categoryMap.set(mutation.recordId, { ...categoryMap.get(mutation.recordId), ...mutation.payload, id: mutation.recordId } as Category);
+    } else if (mutation.entity === 'folder') {
+      if (mutation.operation === 'delete') folderMap.delete(mutation.recordId);
+      else folderMap.set(mutation.recordId, { ...folderMap.get(mutation.recordId), ...mutation.payload, id: mutation.recordId } as Folder);
     } else if (mutation.operation === 'delete') {
       wordMap.delete(mutation.recordId);
     } else {
       wordMap.set(mutation.recordId, { ...wordMap.get(mutation.recordId), ...mutation.payload, id: mutation.recordId } as Word);
     }
   }
-  return { categories: [...categoryMap.values()], words: [...wordMap.values()] };
+  return { categories: [...categoryMap.values()], folders: [...folderMap.values()], words: [...wordMap.values()] };
 }
 
 function isConnectionError(error: unknown): boolean {
@@ -156,6 +166,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const [categories, setCategories] = useState<Category[]>([]);
+  const [folders, setFolders] = useState<Folder[]>([]);
   const [allWords, setAllWords] = useState<Word[]>([]);
   const words = useMemo(() => allWords.filter((word) => word.deleted_at === null), [allWords]);
   const deletedWords = useMemo(() => allWords.filter((word) => word.deleted_at !== null), [allWords]);
@@ -173,6 +184,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const wordsRef = useRef<Word[]>([]);
   const categoriesRef = useRef<Category[]>([]);
+  const foldersRef = useRef<Folder[]>([]);
+
+  useEffect(() => {
+    foldersRef.current = folders;
+  }, [folders]);
 
   useEffect(() => {
     wordsRef.current = allWords;
@@ -185,8 +201,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const reload = useCallback(async () => {
     setLoadError(null);
     try {
-      const [loadedCategories, loadedWords] = await Promise.all([
+      const [loadedCategories, loadedFolders, loadedWords] = await Promise.all([
         fetchAll<Category>('categories'),
+        fetchAll<Folder>('folders'),
         fetchAll<Word>('words'),
       ]);
       const normalizedWords = loadedWords.map((word) => {
@@ -197,6 +214,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return { ...word, game_progress: legacyProgress };
       });
       let finalCategories = loadedCategories;
+      let finalFolders = loadedFolders;
       let finalWords = normalizedWords;
       if (userId) {
         const queued = loadOfflineQueue(userId);
@@ -212,13 +230,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         }
         const queuedMutations = loadOfflineMutations(userId);
         if (queuedMutations.length > 0) {
-          const local = applyQueuedMutations(finalCategories, finalWords, queuedMutations);
+          const local = applyQueuedMutations(finalCategories, finalFolders, finalWords, queuedMutations);
           finalCategories = local.categories;
+          finalFolders = local.folders;
           finalWords = local.words;
         }
-        saveSnapshot(userId, finalCategories, finalWords);
+        saveSnapshot(userId, finalCategories, finalWords, finalFolders);
       }
       setCategories(finalCategories);
+      setFolders(finalFolders);
       const now = Date.now();
       const dueWords = normalizedWords.filter((word) => {
         if (word.learning_status !== 'learned' || !word.last_studied_at) return false;
@@ -241,6 +261,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const snapshot = userId ? loadSnapshot(userId) : null;
       if (snapshot) {
         setCategories(snapshot.categories);
+        setFolders(snapshot.folders);
         setAllWords(snapshot.words);
       } else {
         setLoadError(describeError(error));
@@ -260,7 +281,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     const mutations = loadOfflineMutations(userId);
     const remainingMutations: QueuedOfflineMutation[] = [];
     for (const mutation of mutations) {
-      const table = mutation.entity === 'category' ? 'categories' : 'words';
+      const table = mutation.entity === 'category' ? 'categories' : mutation.entity === 'folder' ? 'folders' : 'words';
       if (mutation.operation === 'insert') {
         const { error } = await supabase.from(table).insert({ ...mutation.payload, id: mutation.recordId });
         if (error) remainingMutations.push(mutation);
@@ -322,8 +343,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('online', handleOnline);
   }, [userId, syncOfflineQueue]);
 
-  const persistLocal = useCallback((nextCategories: Category[], nextWords: Word[]) => {
-    if (userId) saveSnapshot(userId, nextCategories, nextWords);
+  const persistLocal = useCallback((nextCategories: Category[], nextWords: Word[], nextFolders: Folder[] = foldersRef.current) => {
+    if (userId) saveSnapshot(userId, nextCategories, nextWords, nextFolders);
   }, [userId]);
 
   const queueMutation = useCallback((mutation: QueuedOfflineMutation) => {

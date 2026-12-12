@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import LearningBattery from '@/components/LearningBattery';
+import { useBackLayer } from '@/hooks/useBackLayer';
 import { getCategoryOptions, getLearningProgress } from '@/lib/learningProgress';
 import { LEARNING_STATUS_OPTIONS, type Category, type LearningStatus, type Word } from '@/lib/vocabulary';
 import type { WordSelectionFilters } from '@/lib/wordFilters';
@@ -94,6 +95,8 @@ export default function SelectionFilterFields({
 }: SelectionFilterFieldsProps) {
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
+  useBackLayer(categoryOpen, () => setCategoryOpen(false));
+  useBackLayer(statusOpen, () => setStatusOpen(false));
   const [categorySort, setCategorySort] = useState<'default' | 'asc' | 'desc'>('default');
   const categoryOptions = getCategoryOptions(categories, words, excludeFavorites);
   const visibleCategoryOptions = useMemo(() => {
