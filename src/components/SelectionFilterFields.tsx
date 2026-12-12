@@ -3,7 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import LearningBattery from '@/components/LearningBattery';
 import { useBackLayer } from '@/hooks/useBackLayer';
 import { getCategoryOptions, getLearningProgress } from '@/lib/learningProgress';
-import { LEARNING_STATUS_OPTIONS, type Category, type LearningStatus, type Word } from '@/lib/vocabulary';
+import { LEARNING_STATUS_OPTIONS, type Category, type Folder, type LearningStatus, type Word } from '@/lib/vocabulary';
 import type { WordSelectionFilters } from '@/lib/wordFilters';
 
 export interface SelectionToggle {
@@ -19,6 +19,7 @@ interface SelectionFilterFieldsProps {
   filters: WordSelectionFilters;
   onChange: (patch: Partial<WordSelectionFilters>) => void;
   toggles: SelectionToggle[];
+  folders?: Folder[];
   hideCategoryFilter?: boolean;
   excludeFavorites?: boolean;
   showCategorySort?: boolean;
@@ -89,6 +90,7 @@ export default function SelectionFilterFields({
   filters,
   onChange,
   toggles,
+  folders = [],
   hideCategoryFilter = false,
   excludeFavorites = false,
   showCategorySort = false,
@@ -98,7 +100,7 @@ export default function SelectionFilterFields({
   useBackLayer(categoryOpen, () => setCategoryOpen(false));
   useBackLayer(statusOpen, () => setStatusOpen(false));
   const [categorySort, setCategorySort] = useState<'default' | 'asc' | 'desc'>('default');
-  const categoryOptions = getCategoryOptions(categories, words, excludeFavorites);
+  const categoryOptions = getCategoryOptions(categories, words, excludeFavorites, folders);
   const visibleCategoryOptions = useMemo(() => {
     if (categorySort === 'default') return categoryOptions;
     return [...categoryOptions].sort((a, b) => {

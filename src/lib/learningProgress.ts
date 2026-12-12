@@ -1,7 +1,7 @@
 import { LEARNING_GAME_IDS } from '@/lib/games/wordProgress';
 import type { GameId } from '@/lib/games/types';
-import { ALL_WORDS_OPTION_ID } from '@/lib/wordFilters';
-import type { Category, Word } from '@/lib/vocabulary';
+import { ALL_WORDS_OPTION_ID, FOLDER_PREFIX } from '@/lib/wordFilters';
+import type { Category, Folder, Word } from '@/lib/vocabulary';
 
 export interface LearningProgress {
   learned: number;
@@ -66,7 +66,12 @@ export function getSelectionProgress(words: Word[], categoryIds: string[]): Lear
   return getLearningProgress(categoryIds.length === 0 ? words : words.filter((word) => matchesCategoryFilter(word, categoryIds)));
 }
 
-export function getCategoryOptions(categories: Category[], words: Word[], excludeFavorites = false): CategoryOption[] {
+export function getCategoryOptions(
+  categories: Category[],
+  words: Word[],
+  excludeFavorites = false,
+  folders: Folder[] = [],
+): CategoryOption[] {
   const wordsByCategory = new Map<string, Word[]>();
   for (const word of words) {
     if (!word.category_id) continue;
@@ -74,15 +79,30 @@ export function getCategoryOptions(categories: Category[], words: Word[], exclud
     list.push(word);
     wordsByCategory.set(word.category_id, list);
   }
-  const baseOptions = categories.map((category) => ({
-    value: category.id,
-    label: category.name,
-    progress: getLearningProgress(wordsByCategory.get(category.id) ?? []),
-  }));
-  if (excludeFavorites) return baseOptions;
+  // Klasör seçeneği, kendi altındaki tüm listelerin (alt klasörler dahil) kelimelerini kapsar.
+  const descendantListsOf = (folderId: string): string[] => {
+    const childFolders = folders.filter((folder) => folder.parent_id === folderId);
+    const result = childFolders.flatMap((child) => descendantListsOf(child.id));
+    result.push(...categories.filter((category) => category.folder_id === folderId).map((category) => category.id));
+    return result;
+  };
+  const entries: { id: string; label: string; isFolder: boolean; position: number }[] = [
+    ...folders.map((folder) => ({ id: folder.id, label: folder.name, isFolder: true, position: folder.position })),
+    ...categories.map((category) => ({ id: category.id, label: category.name, isFolder: false, position: category.position })),
+  ];
+  const options = entries.map((entry) => {
+    const listIds = entry.isFolder ? descendantListsOf(entry.id) : [entry.id];
+    const entryWords = listIds.flatMap((listId) => wordsByCategory.get(listId) ?? []);
+    return {
+      value: entry.isFolder ? FOLDER_PREFIX + entry.id : entry.id,
+      label: entry.label,
+      progress: getLearningProgress(entryWords),
+    };
+  });
+  if (excludeFavorites) return options;
   const favoriteWords = words.filter((word) => word.is_favorite);
   return [
     { value: FAVORITES_OPTION_ID, label: 'Favoriler', progress: getLearningProgress(favoriteWords) },
-    ...baseOptions,
+    ...options,
   ];
 }

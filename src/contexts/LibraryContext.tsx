@@ -97,6 +97,26 @@ function nextCategoryPosition(categories: Category[]): number {
   return categories.reduce((max, category) => Math.max(max, category.position), -1) + 1;
 }
 
+function collectFolderDescendantIds(folders: Folder[], rootId: string): string[] {
+  const byParent = new Map<string, string[]>();
+  for (const folder of folders) {
+    if (!folder.parent_id) continue;
+    const siblings = byParent.get(folder.parent_id) ?? [];
+    siblings.push(folder.id);
+    byParent.set(folder.parent_id, siblings);
+  }
+  const result: string[] = [];
+  const stack = [rootId];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    for (const child of byParent.get(current) ?? []) {
+      result.push(child);
+      stack.push(child);
+    }
+  }
+  return result;
+}
+
 function wordTransferPayload(word: Word, categoryId: string | null, updatedAt: string) {
   return {
     finnish: word.finnish,
@@ -376,22 +396,22 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, [isLoading, loadError, categories, hasDefaultLists, setHasDefaultLists, reload]);
 
   const addCategory = useCallback(
-    async (name: string) => {
+    async (name: string, folderId: string | null = null) => {
       const trimmedName = name.trim();
       const topPosition = categories.length > 0
         ? Math.min(...categories.map((category) => category.position)) - 1
         : 0;
       const { data, error } = await supabase
         .from('categories')
-        .insert({ name: trimmedName, position: topPosition })
-        .select('id, name, position, created_at')
+        .insert({ name: trimmedName, position: topPosition, folder_id: folderId })
+        .select('id, name, position, folder_id, created_at')
         .single();
       if (!error) {
         await reload();
         return data as Category;
       }
       if (!isConnectionError(error)) throw error;
-      const local: Category = { id: crypto.randomUUID(), name: trimmedName, position: topPosition, created_at: new Date().toISOString() };
+      const local: Category = { id: crypto.randomUUID(), name: trimmedName, position: topPosition, folder_id: folderId, created_at: new Date().toISOString() };
       queueMutation(createMutation('category', 'insert', local.id, local as unknown as Record<string, unknown>, local.created_at));
       const nextCategories = [local, ...categories];
       setCategories(nextCategories);
@@ -399,6 +419,73 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       return local;
     },
     [categories, persistLocal, queueMutation, reload],
+  );
+
+  const addFolder = useCallback(
+    async (name: string, parentId: string | null = null) => {
+      const trimmedName = name.trim();
+      const topPosition = folders.length > 0
+        ? Math.min(...folders.map((folder) => folder.position)) - 1
+        : 0;
+      const { data, error } = await supabase
+        .from('folders')
+        .insert({ name: trimmedName, parent_id: parentId, position: topPosition })
+        .select('id, name, parent_id, position, created_at')
+        .single();
+      if (!error) {
+        await reload();
+        return data as Folder;
+      }
+      if (!isConnectionError(error)) throw error;
+      const local: Folder = { id: crypto.randomUUID(), name: trimmedName, parent_id: parentId, position: topPosition, created_at: new Date().toISOString() };
+      queueMutation(createMutation('folder', 'insert', local.id, local as unknown as Record<string, unknown>, local.created_at));
+      const nextFolders = [local, ...folders];
+      setFolders(nextFolders);
+      persistLocal(categoriesRef.current, wordsRef.current, nextFolders);
+      return local;
+    },
+    [folders, persistLocal, queueMutation, reload],
+  );
+
+  const renameFolder = useCallback(
+    async (id: string, name: string) => {
+      const trimmedName = name.trim();
+      const { error } = await supabase.from('folders').update({ name: trimmedName }).eq('id', id);
+      if (!error) {
+        await reload();
+        return;
+      }
+      if (!isConnectionError(error)) throw error;
+      const updatedAt = new Date().toISOString();
+      queueMutation(createMutation('folder', 'update', id, { name: trimmedName }, updatedAt));
+      const nextFolders = folders.map((folder) => folder.id === id ? { ...folder, name: trimmedName } : folder);
+      setFolders(nextFolders);
+      persistLocal(categoriesRef.current, wordsRef.current, nextFolders);
+    },
+    [folders, persistLocal, queueMutation, reload],
+  );
+
+  const deleteFolder = useCallback(
+    async (id: string) => {
+      // İçindeki klasörler kök düzeye döner, listeler ve kelimeler korunur.
+      const descendants = collectFolderDescendantIds(folders, id);
+      const { error } = await supabase.from('folders').delete().eq('id', id);
+      if (!error) {
+        await reload();
+        return;
+      }
+      if (!isConnectionError(error)) throw error;
+      const updatedAt = new Date().toISOString();
+      for (const folderId of [id, ...descendants]) {
+        queueMutation(createMutation('folder', 'delete', folderId, {}, updatedAt));
+      }
+      const nextFolders = folders.filter((folder) => !descendants.includes(folder.id) && folder.id !== id);
+      const nextCategories = categories.map((category) => category.folder_id !== null && descendants.includes(category.folder_id) ? { ...category, folder_id: null } : category);
+      setFolders(nextFolders);
+      setCategories(nextCategories);
+      persistLocal(nextCategories, wordsRef.current, nextFolders);
+    },
+    [categories, folders, persistLocal, queueMutation, reload],
   );
 
   const renameCategory = useCallback(
@@ -994,6 +1081,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const value = useMemo<LibraryContextValue>(
     () => ({
       categories: orderedCategories,
+      folders,
       categorySortMode,
       setCategorySortMode,
       words,
@@ -1001,6 +1089,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       loadError,
       reload,
       addCategory,
+      addFolder,
+      renameFolder,
+      deleteFolder,
       renameCategory,
       deleteCategory,
       reorderCategories,
@@ -1023,6 +1114,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     }),
     [
       orderedCategories,
+      folders,
       categorySortMode,
       setCategorySortMode,
       words,
@@ -1030,6 +1122,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       loadError,
       reload,
       addCategory,
+      addFolder,
+      renameFolder,
+      deleteFolder,
       renameCategory,
       deleteCategory,
       reorderCategories,

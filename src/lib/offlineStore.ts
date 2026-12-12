@@ -67,7 +67,8 @@ export function loadSnapshot(userId: string): OfflineSnapshot | null {
   if (!snapshot) return null;
   if (!Array.isArray(snapshot.categories) || !Array.isArray(snapshot.words)) return null;
   if (snapshot.categories.length === 0 && snapshot.words.length === 0) return null;
-  return { folders: [], ...snapshot } as OfflineSnapshot;
+  const folders = Array.isArray(snapshot.folders) ? snapshot.folders : [];
+  return { ...snapshot, folders };
 }
 
 export function saveSnapshot(userId: string, categories: Category[], words: Word[], folders: Folder[] = []): void {

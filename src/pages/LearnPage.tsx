@@ -76,11 +76,11 @@ export default function LearnPage({ initialCategoryId = null }: LearnPageProps) 
   const UNCAT_ID = '__uncategorized__';
   const selectedCategory: Category | null = selectedCategoryId
     ? selectedCategoryId === UNCAT_ID
-      ? { id: UNCAT_ID, name: 'Listesiz kelimeler', position: -1, created_at: '' }
+      ? { id: UNCAT_ID, name: 'Listesiz kelimeler', position: -1, folder_id: null, created_at: '' }
       : selectedCategoryId === FAVORITES_ID
-        ? { id: FAVORITES_ID, name: 'Favoriler', position: -2, created_at: '' }
+        ? { id: FAVORITES_ID, name: 'Favoriler', position: -2, folder_id: null, created_at: '' }
         : selectedCategoryId === ALL_WORDS_ID
-          ? { id: ALL_WORDS_ID, name: 'Tüm Kelimeler', position: -3, created_at: '' }
+          ? { id: ALL_WORDS_ID, name: 'Tüm Kelimeler', position: -3, folder_id: null, created_at: '' }
           : categories.find((category) => category.id === selectedCategoryId) ?? null
     : null;
 
