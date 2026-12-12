@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import ImportReviewPanel from '@/components/ImportReviewPanel';
 import GoogleAiTranslatePanel from '@/components/GoogleAiTranslatePanel';
 import Modal from '@/components/Modal';
+import { useBackLayer } from '@/hooks/useBackLayer';
 import { useLibrary } from '@/contexts/LibraryContext';
 import {
   buildImportPreview,
@@ -70,6 +71,8 @@ export default function WordImportModal({ onClose, defaultCategoryId = null }: W
     setPickError(null);
     setPhase('pick');
   };
+
+  useBackLayer(phase === 'review', handleBackToPick);
 
   return (
     <Modal title="Toplu kelime ekle" onClose={onClose} maxWidthClass="max-w-4xl">

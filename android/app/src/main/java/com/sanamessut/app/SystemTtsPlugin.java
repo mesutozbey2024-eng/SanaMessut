@@ -13,7 +13,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Android'in sistem ayarlarından seçilen varsayılan TTS motorunu kullanan basit köprü.
  * Capacitor eklenti kaydı gerektirmez; WebView'e bir JavascriptInterface olarak bağlanır.
- * Belirli bir motoru/ses modelini zorlamaz: Locale ile dili belirtir, motoru sistem seçer.
+ * Belirli bir motoru zorlamaz; Locale ile dili belirtir, mevcut en kaliteli ses modelini seçer.
+ * stop() sonrasında Android onDone'u tetiklemediği için bekleyen istek onStop ile sonuçlandırılır.
  */
 public class SystemTtsPlugin {
 
@@ -21,6 +22,7 @@ public class SystemTtsPlugin {
     private final WebView webView;
     private TextToSpeech tts;
     private final AtomicBoolean ready = new AtomicBoolean(false);
+    private String pendingCallbackId;
 
     public SystemTtsPlugin(Context context, WebView webView) {
         this.context = context;
@@ -89,9 +91,10 @@ public class SystemTtsPlugin {
             postJs(buildSpeakJs(callbackId, false, "Dil desteklenmiyor: " + languageTag));
             return;
         }
+        applyBestVoice(locale);
         tts.setSpeechRate(rate);
 
-        final boolean[] done = { false };
+        pendingCallbackId = callbackId;
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override
             public void onStart(String utteranceId) {}
@@ -99,23 +102,34 @@ public class SystemTtsPlugin {
             @Override
             public void onDone(String utteranceId) {
                 if (callbackId.equals(utteranceId)) {
-                    done[0] = true;
-                    postJs(buildSpeakJs(callbackId, true, null));
+                    finishUtterance(callbackId, true, null);
                 }
-                tts.setOnUtteranceProgressListener(null);
             }
 
             @Override
             @Deprecated
             public void onError(String utteranceId) {
                 if (callbackId.equals(utteranceId)) {
-                    postJs(buildSpeakJs(callbackId, false, "Seslendirme hatası"));
+                    finishUtterance(callbackId, false, "Seslendirme hatası");
+                }
+            }
+
+            @Override
+            public void onStop(String utteranceId, boolean interrupted) {
+                if (callbackId.equals(utteranceId)) {
+                    finishUtterance(callbackId, false, null);
                 }
             }
         });
 
-        String tag = callbackId;
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, tag);
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, callbackId);
+    }
+
+    private void finishUtterance(String callbackId, boolean ok, String error) {
+        if (callbackId.equals(pendingCallbackId)) {
+            pendingCallbackId = null;
+        }
+        postJs(buildSpeakJs(callbackId, ok, error));
     }
 
     private void postJs(String js) {
@@ -132,12 +146,24 @@ public class SystemTtsPlugin {
     @JavascriptInterface
     public void stop() {
         if (tts != null) {
+            // stop() sonrası onDone gelmez; bekleyen isteği hemen sonuçlandırmak için
+            // callback'i burada tetikleyip kuyruğu temizliyoruz.
+            String callbackId = pendingCallbackId;
+            if (callbackId != null) {
+                pendingCallbackId = null;
+                postJs(buildSpeakJs(callbackId, true, null));
+            }
             tts.stop();
         }
     }
 
     public void shutdown() {
         if (tts != null) {
+            String callbackId = pendingCallbackId;
+            pendingCallbackId = null;
+            if (callbackId != null) {
+                postJs(buildSpeakJs(callbackId, true, null));
+            }
             try {
                 tts.stop();
                 tts.shutdown();
@@ -145,6 +171,36 @@ public class SystemTtsPlugin {
             }
             tts = null;
             ready.set(false);
+        }
+    }
+
+    /** Kullanılabilir sesler arasından verilen dil için en kaliteli olanı seçer. */
+    private void applyBestVoice(Locale locale) {
+        try {
+            Set<android.speech.tts.Voice> voices = tts.getVoices();
+            if (voices == null || voices.isEmpty()) return;
+            android.speech.tts.Voice best = null;
+            int bestScore = Integer.MIN_VALUE;
+            String langLower = locale.getLanguage().toLowerCase(Locale.ROOT);
+            for (android.speech.tts.Voice voice : voices) {
+                Locale voiceLocale = voice.getLocale();
+                if (voiceLocale == null) continue;
+                if (!langLower.equals(voiceLocale.getLanguage().toLowerCase(Locale.ROOT))) continue;
+                int score = voice.getQuality();
+                String nameLower = voice.getName() == null ? "" : voice.getName().toLowerCase(Locale.ROOT);
+                if (nameLower.contains("natural") || nameLower.contains("neural")
+                    || nameLower.contains("premium") || nameLower.contains("enhanced")
+                    || nameLower.contains("wavenet") || nameLower.contains("studio")) score += 4;
+                if (voiceLocale.equals(locale)) score += 2;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = voice;
+                }
+            }
+            if (best != null) {
+                tts.setVoice(best);
+            }
+        } catch (Exception ignored) {
         }
     }
 }

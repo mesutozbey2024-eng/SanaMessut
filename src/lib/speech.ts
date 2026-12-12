@@ -79,12 +79,10 @@ interface SpeakOptions {
   voiceURI: string | null;
 }
 
-export function speak(text: string, { language, rate, voiceURI }: SpeakOptions): Promise<void> {
-  return new Promise((resolve) => {
-    if (!isSpeechSupported()) {
-      resolve();
-      return;
-    }
+// Dönüş değeri: konuşma başarıyla bittiyse true. Ekran kapanması gibi durumlarda
+// tarayıcı konuşmayı error ile keser; çağıran taraf başarısızlıkta kuyruğu ilerletmemeli.
+export function speak(text: string, { language, rate, voiceURI }: SpeakOptions): Promise<boolean> {
+  const attempt = (resolve: (ok: boolean) => void, attemptIndex: number) => {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = LANGUAGE_TAGS[language];
     utterance.rate = rate;
@@ -100,12 +98,24 @@ export function speak(text: string, { language, rate, voiceURI }: SpeakOptions):
     }
     if (voice) utterance.voice = voice;
 
-    utterance.onend = () => resolve();
-    utterance.onerror = () => resolve();
     const synthesis = window.speechSynthesis;
-    synthesis.cancel();
-    synthesis.resume();
+    utterance.onend = () => resolve(true);
+    utterance.onerror = () => {
+      if (attemptIndex < 3) {
+        window.setTimeout(() => attempt(resolve, attemptIndex + 1), 200);
+      } else {
+        resolve(false);
+      }
+    };
     window.setTimeout(() => synthesis.speak(utterance), 0);
+  };
+
+  return new Promise((resolve) => {
+    if (!isSpeechSupported()) {
+      resolve(false);
+      return;
+    }
+    attempt(resolve, 1);
   });
 }
 
@@ -113,14 +123,14 @@ export function speak(text: string, { language, rate, voiceURI }: SpeakOptions):
 export function speakWithPreferredEngine(
   text: string,
   options: SpeakOptions,
-): Promise<void> {
+): Promise<boolean> {
   if (isSystemTtsAvailable()) {
-    return systemSpeak(text, LANGUAGE_TAGS[options.language], options.rate);
+    return systemSpeak(text, LANGUAGE_TAGS[options.language], options.rate).then(() => true);
   }
   if (isSpeechSupported()) {
     return speak(text, options);
   }
-  return Promise.resolve();
+  return Promise.resolve(false);
 }
 
 export function stopPreferredSpeech(): void {

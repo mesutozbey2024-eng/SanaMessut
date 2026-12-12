@@ -9,6 +9,7 @@ import { useLibrary } from '@/contexts/LibraryContext';
 import SortDropdown from '@/components/SortDropdown';
 import { useStoredState } from '@/hooks/useStoredState';
 import { useDismissOnOutside } from '@/hooks/useDismissOnOutside';
+import { useBackLayer } from '@/hooks/useBackLayer';
 import { useAppHeader } from '@/contexts/AppHeaderContext';
 import { ALL_WORDS_OPTION_ID, EMPTY_WORD_FILTERS, filterWords, type WordFilters } from '@/lib/wordFilters';
 import { sortWordsByListMode, WORD_LIST_SORT_OPTIONS, type WordListSort } from '@/lib/wordSort';
@@ -30,6 +31,10 @@ export default function WordsPage({ onBack }: WordsPageProps) {
   const [showSearch, setShowSearch] = useState(false);
   const filterContainerRef = useRef<HTMLDivElement>(null);
   useDismissOnOutside(filterContainerRef, showFilters || showSearch, () => {
+    setShowFilters(false);
+    setShowSearch(false);
+  });
+  useBackLayer(showFilters || showSearch, () => {
     setShowFilters(false);
     setShowSearch(false);
   });

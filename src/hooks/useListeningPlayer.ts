@@ -34,11 +34,14 @@ export function useListeningPlayer(queue: Word[], settings: ListeningSettings, o
           await wait(step.seconds * 1000);
         } else {
           const currentSpeech = getStoredSpeechSettings(speech);
-          await speakWithPreferredEngine(step.text, {
+          const ok = await speakWithPreferredEngine(step.text, {
             language: step.language,
             rate: currentSpeech.rate,
             voiceURI: step.language === 'fi' ? currentSpeech.fiVoiceURI : currentSpeech.trVoiceURI,
           });
+          // Ekran kapanması gibi durumlarda konuşma kesilir; kuyruk ilerlemez,
+          // uygulama tekrar görünür olunca aynı adım kaldığı yerden yeniden başlar.
+          if (!ok) return;
         }
       }
       if (cancelled) return;
