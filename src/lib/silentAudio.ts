@@ -1,3 +1,7 @@
+// Örnekler tam sıfır (dijital sessizlik) ise Chrome arka planda "duyulabilir ses yok"
+// kabul edip ses odağını bırakabiliyor; ±1 genlik kulak duyusuz ama duyulabilir sayılır.
+const SAMPLE_AMPLITUDE = 2;
+
 export function createSilentWavUrl(durationSeconds = 1, sampleRate = 8000): string {
   const dataSize = durationSeconds * sampleRate * 2;
   const buffer = new ArrayBuffer(44 + dataSize);
@@ -19,6 +23,10 @@ export function createSilentWavUrl(durationSeconds = 1, sampleRate = 8000): stri
   view.setUint16(34, 16, true);
   writeText(36, 'data');
   view.setUint32(40, dataSize, true);
+
+  for (let i = 0; i < dataSize / 2; i += 1) {
+    view.setInt16(44 + i * 2, i % 2 === 0 ? SAMPLE_AMPLITUDE : -SAMPLE_AMPLITUDE, true);
+  }
 
   const bytes = new Uint8Array(buffer);
   let binary = '';

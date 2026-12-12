@@ -15,7 +15,17 @@ export function useKeepAliveAudio(isActive: boolean) {
   useEffect(() => {
     if (!isActive) return;
     start();
+    // Sekme/uygulama arka plana alındığında Chrome ses odağını düşürebilir;
+    // yeniden play() ile medya oturumunu canlı tutuyoruz.
+    const handleVisibility = () => {
+      const audio = audioRef.current;
+      if (document.visibilityState === 'hidden' && audio) {
+        void audio.play().catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
       const audio = audioRef.current;
       audioRef.current = null;
       if (!audio) return;
