@@ -19,6 +19,7 @@ interface WordListProps {
 export default function WordList({ words, emptyTitle, emptyText }: WordListProps) {
   const {
     categories,
+    folders,
     words: libraryWords,
     addCategory,
     copyWords,
@@ -145,6 +146,7 @@ export default function WordList({ words, emptyTitle, emptyText }: WordListProps
           sourceWords={libraryWords.filter((word) => selectedIds.includes(word.id))}
           allWords={libraryWords}
           categories={categories}
+          folders={folders}
           onCopy={(wordIds, targetCategoryId) => copyWords(wordIds, targetCategoryId)}
           onMove={(wordIds, targetCategoryId) => moveWords(wordIds, targetCategoryId)}
           onReplace={replaceWords}

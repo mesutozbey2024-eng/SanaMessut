@@ -1,5 +1,7 @@
 import { foldForSearch, type Category, type Folder, type LearningStatus, type Word } from '@/lib/vocabulary';
 
+export type { Folder };
+
 export interface WordFilters {
   search: string;
   categoryIds: string[];
@@ -29,6 +31,29 @@ export function isCategoryInFolder(category: Category | undefined, folderId: str
     current = folders.find((folder) => folder.id === current)?.parent_id ?? null;
   }
   return false;
+}
+
+// 'folder:<id>' seçimlerini o klasörün altındaki tüm listelerin kimliklerine genişletir;
+// diğer değerler (liste kimlikleri, favoriler, tüm kelimeler) aynen kalır.
+export function expandFolderCategoryIds(
+  categoryIds: string[],
+  folders: Folder[],
+  categories: Category[],
+): string[] {
+  const hasFolder = categoryIds.some((id) => id.startsWith(FOLDER_PREFIX));
+  if (!hasFolder) return categoryIds;
+  const expanded = new Set<string>();
+  for (const id of categoryIds) {
+    if (!id.startsWith(FOLDER_PREFIX)) {
+      expanded.add(id);
+      continue;
+    }
+    const folderId = id.slice(FOLDER_PREFIX.length);
+    for (const category of categories) {
+      if (isCategoryInFolder(category, folderId, folders)) expanded.add(category.id);
+    }
+  }
+  return [...expanded];
 }
 
 export function matchesCategories(

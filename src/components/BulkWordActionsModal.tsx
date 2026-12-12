@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Check, Copy, FolderInput, ImagePlus, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
 import Modal from '@/components/Modal';
 import { describeError } from '@/lib/errors';
-import { LEARNING_STATUS_OPTIONS, normalizeFinnish, type Category, type LearningStatus, type Word } from '@/lib/vocabulary';
+import { LEARNING_STATUS_OPTIONS, normalizeFinnish, type Category, type Folder, type LearningStatus, type Word } from '@/lib/vocabulary';
+import { expandFolderCategoryIds, FOLDER_PREFIX } from '@/lib/wordFilters';
 
 type BulkAction = 'copy' | 'move' | 'status' | 'images' | 'delete';
 const NEW_CATEGORY = '__new_category__';
@@ -18,6 +19,7 @@ interface BulkWordActionsModalProps {
   sourceWords: Word[];
   allWords: Word[];
   categories: Category[];
+  folders?: Folder[];
   onCopy: (wordIds: string[], targetCategoryId: string) => Promise<number>;
   onMove: (wordIds: string[], targetCategoryId: string | null) => Promise<void>;
   onReplace: (
@@ -37,6 +39,7 @@ export default function BulkWordActionsModal({
   sourceWords,
   allWords,
   categories,
+  folders = [],
   onCopy,
   onMove,
   onReplace,
@@ -229,7 +232,35 @@ export default function BulkWordActionsModal({
                   <span className="text-sm font-semibold text-slate-700">Hedef kelime listesi</span>
                   <select value={target} onChange={(event) => setTarget(event.target.value)} className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
                     {action === 'move' && !sourceCategoryIds.has(UNCATEGORIZED) && <option value={UNCATEGORIZED}>Listesiz kelimeler</option>}
-                    {selectableCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                    {folders.length > 0 ? (
+                      <>
+                        {folders.map((folder) => {
+                          const folderListIds = new Set(
+                            expandFolderCategoryIds([FOLDER_PREFIX + folder.id], folders, categories),
+                          );
+                          const folderLists = selectableCategories.filter((category) => folderListIds.has(category.id));
+                          if (folderLists.length === 0) return null;
+                          return (
+                            <optgroup key={folder.id} label={folder.name}>
+                              {folderLists.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                            </optgroup>
+                          );
+                        })}
+                        {(() => {
+                          const folderListIds = new Set(
+                            folders.flatMap((folder) => expandFolderCategoryIds([FOLDER_PREFIX + folder.id], folders, categories)),
+                          );
+                          const outsideLists = selectableCategories.filter((category) => !folderListIds.has(category.id));
+                          return outsideLists.length > 0 ? (
+                            <optgroup label="Klasör dışındaki listeler">
+                              {outsideLists.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                            </optgroup>
+                          ) : null;
+                        })()}
+                      </>
+                    ) : (
+                      selectableCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)
+                    )}
                     <option value={NEW_CATEGORY}>Yeni liste oluştur</option>
                   </select>
                 </label>

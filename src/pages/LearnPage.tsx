@@ -403,6 +403,22 @@ export default function LearnPage({ initialCategoryId = null }: LearnPageProps) 
             )}
           </div>
 
+          {folders.length > 0 && (
+            <div className="grid gap-3">
+              <button
+                type="button"
+                onClick={() => setSelectedFolderId(null)}
+                className="flex min-h-0 w-full flex-col justify-center gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-5 py-4 text-center font-semibold text-blue-800 shadow-sm transition hover:bg-blue-100"
+              >
+                <span className="flex items-center justify-center gap-2">
+                  <FolderIcon className="h-6 w-6 shrink-0 text-amber-500" aria-hidden="true" />
+                  <span>Tüm listeler</span>
+                </span>
+                <span className="w-full pt-1"><LearningBattery progress={getLearningProgress(words)} /></span>
+              </button>
+            </div>
+          )}
+
           {normalizedCategorySearch && visibleCategories.length === 0 && (
             <p className="rounded-xl bg-slate-100 px-4 py-3 text-sm text-slate-600">Aradığınız kelime listesi bulunamadı.</p>
           )}

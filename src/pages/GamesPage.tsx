@@ -26,7 +26,7 @@ import {
 } from '@/lib/listening';
 import { getGameProgress, getLearningProgress } from '@/lib/learningProgress';
 import { isGameWrong } from '@/lib/games/wordProgress';
-import { FAVORITES_OPTION_ID, matchesSelectionFilters } from '@/lib/wordFilters';
+import { FAVORITES_OPTION_ID, FOLDER_PREFIX, isCategoryInFolder, matchesSelectionFilters } from '@/lib/wordFilters';
 import type { GameId, QuizGameId } from '@/lib/games/types';
 import type { Word } from '@/lib/vocabulary';
 
@@ -54,7 +54,7 @@ interface ActiveGame {
 }
 
 export default function GamesPage() {
-  const { words, categories } = useLibrary();
+  const { words, categories, folders } = useLibrary();
   const gameConfig = useGameSettings();
   const [showFilterSettings, setShowFilterSettings] = useState(false);
   const [showListeningSettings, setShowListeningSettings] = useState(false);
@@ -84,17 +84,17 @@ export default function GamesPage() {
   const categoryConfig: GameSetupConfig = gameConfig.config;
 
   const gameWords = useMemo(
-    () => words.filter((word) => matchesSelectionFilters(word, categoryConfig)),
-    [words, categoryConfig],
+    () => words.filter((word) => matchesSelectionFilters(word, categoryConfig, folders, categories)),
+    [words, categoryConfig, folders, categories],
   );
 
   const poolByGame = useMemo(() => {
     const map = new Map<GameId, Word[]>();
     for (const def of GAME_DEFINITIONS) {
-      map.set(def.id, getCandidateWords(gameWords, categoryConfig, def.requiresImage));
+      map.set(def.id, getCandidateWords(gameWords, categoryConfig, def.requiresImage, folders, categories));
     }
     return map;
-  }, [gameWords, categoryConfig]);
+  }, [gameWords, categoryConfig, folders, categories]);
 
   const updateCategoryConfig = (next: GameSetupConfig) => {
     gameConfig.updateConfig(next);
@@ -102,7 +102,7 @@ export default function GamesPage() {
 
   const launchGame = (gameId: GameId) => {
     const def = GAME_DEFINITIONS.find((item) => item.id === gameId)!;
-    const selectedWords = selectGameWords(gameWords, categoryConfig, def.requiresImage);
+    const selectedWords = selectGameWords(gameWords, categoryConfig, def.requiresImage, folders, categories);
     const pool = poolByGame.get(gameId) ?? [];
     const wrongWords = selectedWords.filter((word) => isGameWrong(word, gameId));
     const gameWordList = wrongWords.length > 0 ? wrongWords : selectedWords;
@@ -188,6 +188,15 @@ export default function GamesPage() {
         if (id === FAVORITES_OPTION_ID) {
           const favWords = words.filter((word) => word.is_favorite);
           return { id, name: 'Favoriler', words: favWords };
+        }
+        if (id.startsWith(FOLDER_PREFIX)) {
+          const folderId = id.slice(FOLDER_PREFIX.length);
+          const folder = folders.find((item) => item.id === folderId);
+          const folderWords = words.filter((word) => {
+            const category = categories.find((item) => item.id === word.category_id);
+            return category ? isCategoryInFolder(category, folderId, folders) : false;
+          });
+          return { id, name: folder?.name ?? 'Bilinmeyen klasör', words: folderWords };
         }
         const category = categories.find((category) => category.id === id);
         const listWords = words.filter((word) => word.category_id === id);
@@ -288,6 +297,7 @@ export default function GamesPage() {
                 onChange={updateCategoryConfig}
                 categories={categories}
                 words={words}
+                folders={folders}
               />
               {gameConfig.saveError && (
                 <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">Ayarlar kaydedilemedi: {gameConfig.saveError}</p>

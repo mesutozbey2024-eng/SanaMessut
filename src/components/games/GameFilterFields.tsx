@@ -3,7 +3,7 @@ import { ChevronDown, Check } from 'lucide-react';
 import SelectionFilterFields from '@/components/SelectionFilterFields';
 import { useBackLayer } from '@/hooks/useBackLayer';
 import { type GameSetupConfig } from '@/lib/games/gameConfig';
-import type { Category, Word } from '@/lib/vocabulary';
+import type { Category, Folder, Word } from '@/lib/vocabulary';
 import type { WordListSort } from '@/lib/wordSort';
 
 type GameSort = Extract<WordListSort, 'added' | 'finnish' | 'turkish'> | 'random';
@@ -20,10 +20,11 @@ interface GameFilterFieldsProps {
   onChange: (config: GameSetupConfig) => void;
   categories: Category[];
   words: Word[];
+  folders?: Folder[];
   hideCategoryFilter?: boolean;
 }
 
-export default function GameFilterFields({ config, onChange, categories, words, hideCategoryFilter = false }: GameFilterFieldsProps) {
+export default function GameFilterFields({ config, onChange, categories, words, folders = [], hideCategoryFilter = false }: GameFilterFieldsProps) {
   const update = (patch: Partial<GameSetupConfig>) => onChange({ ...config, ...patch });
 
   const sortValue: GameSort = config.order === 'alphabetical' ? config.alphabetLanguage : config.order;
@@ -44,6 +45,7 @@ export default function GameFilterFields({ config, onChange, categories, words, 
         categoryLabel="Kelime Listeleri"
         categories={categories}
         words={words}
+        folders={folders}
         filters={config}
         onChange={update}
         hideCategoryFilter={hideCategoryFilter}

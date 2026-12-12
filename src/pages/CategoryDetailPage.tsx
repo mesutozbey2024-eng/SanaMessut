@@ -19,7 +19,7 @@ import { useStoredState } from '@/hooks/useStoredState';
 import { useLibrary } from '@/contexts/LibraryContext';
 import { ALL_WORDS_OPTION_ID, EMPTY_WORD_FILTERS, filterWords, type WordFilters } from '@/lib/wordFilters';
 import { sortWordsByListMode, WORD_LIST_SORT_OPTIONS, type WordListSort } from '@/lib/wordSort';
-import type { Category, Word } from '@/lib/vocabulary';
+import type { Category, Folder, Word } from '@/lib/vocabulary';
 import { useAppHeader } from '@/contexts/AppHeaderContext';
 
 const WORD_SORT_KEY = 'sanasto.wordListSort';
@@ -34,7 +34,7 @@ interface CategoryDetailPageProps {
 export default function CategoryDetailPage({ category, overrideWords, onBack }: CategoryDetailPageProps) {
   const isUncategorized = category.id === '__uncategorized__';
   const isFavorites = category.id === FAVORITES_ID;
-  const { words: allWords, categories, isLoading } = useLibrary();
+  const { words: allWords, categories, folders, isLoading } = useLibrary();
   const categoryWords = useMemo(
     () =>
       overrideWords ??
@@ -57,6 +57,7 @@ export default function CategoryDetailPage({ category, overrideWords, onBack }: 
         categoryWords={categoryWords}
         allWords={allWords}
         categories={categories}
+        folders={folders}
         showPageHeader={false}
       />
     </div>
@@ -70,6 +71,7 @@ function CategoryWordsTab({
   categoryWords,
   allWords,
   categories,
+  folders,
   showPageHeader,
 }: {
   categoryId: string;
@@ -78,6 +80,7 @@ function CategoryWordsTab({
   categoryWords: Word[];
   allWords: Word[];
   categories: Category[];
+  folders: Folder[];
   showPageHeader: boolean;
 }) {
   const [filters, setFilters] = useState<WordFilters>(() =>
@@ -103,8 +106,8 @@ function CategoryWordsTab({
   );
 
   const visibleWords = useMemo(
-    () => sortWordsByListMode(filterWords(categoryWords, scopedFilters), sortMode),
-    [categoryWords, scopedFilters, sortMode],
+    () => sortWordsByListMode(filterWords(categoryWords, scopedFilters, folders, categories), sortMode),
+    [categoryWords, scopedFilters, sortMode, folders, categories],
   );
 
   const hasNonCategoryFilters =
@@ -236,6 +239,7 @@ function CategoryWordsTab({
         <BulkExportModal
           words={allWords}
           categories={categories}
+          folders={folders}
           initialCategoryIds={isUncategorized ? [] : [categoryId]}
           onClose={() => setIsExporting(false)}
         />

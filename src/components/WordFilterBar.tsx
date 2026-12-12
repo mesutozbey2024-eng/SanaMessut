@@ -31,7 +31,7 @@ export default function WordFilterBar({
   hideCategoryProgress = false,
   noImageAvailable,
 }: WordFilterBarProps) {
-  const { categories, words } = useLibrary();
+  const { categories, words, folders } = useLibrary();
   const comparableFilters = includeAllWords && filters.categoryIds.length === 1 && filters.categoryIds[0] === ALL_WORDS_OPTION_ID
     ? { ...filters, categoryIds: [] }
     : filters;
@@ -65,6 +65,7 @@ export default function WordFilterBar({
             label="Kelime Listeleri"
             categories={categories}
             words={words}
+            folders={folders}
             selected={filters.categoryIds}
             onChange={(categoryIds) => update({ categoryIds })}
             excludeFavorites={excludeFavorites}
