@@ -79,17 +79,15 @@ interface SpeakOptions {
   voiceURI: string | null;
 }
 
-export function speak(text: string, { language, rate, voiceURI }: SpeakOptions): Promise<boolean> {
+export function speak(text: string, { language, rate, voiceURI }: SpeakOptions): Promise<void> {
   return new Promise((resolve) => {
     if (!isSpeechSupported()) {
-      resolve(false);
+      resolve();
       return;
     }
-    const synthesis = window.speechSynthesis;
-    // Arka planda gereksiz cancel() ses kanalını kesebildiği için yalnızca
-    // konuşma sürüyorken iptal edilir.
-    if (synthesis.speaking || synthesis.pending) synthesis.cancel();
-    synthesis.resume();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = LANGUAGE_TAGS[language];
+    utterance.rate = rate;
 
     const voices = getAllVoices();
     let voice: SpeechSynthesisVoice | undefined;
@@ -100,47 +98,29 @@ export function speak(text: string, { language, rate, voiceURI }: SpeakOptions):
       const best = pickBestVoice(language);
       if (best) voice = best;
     }
+    if (voice) utterance.voice = voice;
 
-    // Geçici hatalarda (arka plan kesintisi, motor meşguliyeti) aynı metni
-    // birkaç kez daha deneriz; sonuç başarı/başarısız olarak bildirilir.
-    const maxAttempts = 3;
-    let attempt = 0;
-    const startAttempt = () => {
-      attempt += 1;
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = LANGUAGE_TAGS[language];
-      utterance.rate = rate;
-      if (voice) utterance.voice = voice;
-
-      utterance.onend = () => resolve(true);
-      utterance.onerror = (event) => {
-        const error = (event as SpeechSynthesisErrorEvent).error;
-        if (error !== 'canceled' && error !== 'interrupted' && attempt < maxAttempts) {
-          window.setTimeout(startAttempt, 0);
-          return;
-        }
-        resolve(false);
-      };
-      synthesis.speak(utterance);
-    };
-
-    startAttempt();
+    utterance.onend = () => resolve();
+    utterance.onerror = () => resolve();
+    const synthesis = window.speechSynthesis;
+    synthesis.cancel();
+    synthesis.resume();
+    window.setTimeout(() => synthesis.speak(utterance), 0);
   });
 }
 
 // Android köprüsü varsa sistem TTS'i, yoksa web speech synthesis kullanılır.
-// Döndürülen değer: konuşma başarıyla tamamlandıysa true, hata olursa false.
 export function speakWithPreferredEngine(
   text: string,
   options: SpeakOptions,
-): Promise<boolean> {
+): Promise<void> {
   if (isSystemTtsAvailable()) {
-    return systemSpeak(text, LANGUAGE_TAGS[options.language], options.rate).then(() => true);
+    return systemSpeak(text, LANGUAGE_TAGS[options.language], options.rate);
   }
   if (isSpeechSupported()) {
     return speak(text, options);
   }
-  return Promise.resolve(true);
+  return Promise.resolve();
 }
 
 export function stopPreferredSpeech(): void {

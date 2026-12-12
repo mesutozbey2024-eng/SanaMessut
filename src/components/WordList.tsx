@@ -6,7 +6,6 @@ import WordFormModal from '@/components/WordFormModal';
 import ConfirmModal from '@/components/ConfirmModal';
 import AutoImageModal from '@/components/AutoImageModal';
 import BulkWordActionsModal from '@/components/BulkWordActionsModal';
-import { useBackLayer } from '@/hooks/useBackLayer';
 import { useLibrary } from '@/contexts/LibraryContext';
 import type { LearningStatus, Word } from '@/lib/vocabulary';
 
@@ -19,7 +18,6 @@ interface WordListProps {
 export default function WordList({ words, emptyTitle, emptyText }: WordListProps) {
   const {
     categories,
-    folders,
     words: libraryWords,
     addCategory,
     copyWords,
@@ -36,10 +34,6 @@ export default function WordList({ words, emptyTitle, emptyText }: WordListProps
   const [showBulkActions, setShowBulkActions] = useState(false);
   const [showBulkDelete, setShowBulkDelete] = useState(false);
   const [showBulkImages, setShowBulkImages] = useState(false);
-  useBackLayer(isSelecting, () => {
-    setSelectedIds([]);
-    setIsSelecting(false);
-  });
   const wordIds = useMemo(() => new Set(words.map((word) => word.id)), [words]);
 
   useEffect(() => {
@@ -146,7 +140,6 @@ export default function WordList({ words, emptyTitle, emptyText }: WordListProps
           sourceWords={libraryWords.filter((word) => selectedIds.includes(word.id))}
           allWords={libraryWords}
           categories={categories}
-          folders={folders}
           onCopy={(wordIds, targetCategoryId) => copyWords(wordIds, targetCategoryId)}
           onMove={(wordIds, targetCategoryId) => moveWords(wordIds, targetCategoryId)}
           onReplace={replaceWords}

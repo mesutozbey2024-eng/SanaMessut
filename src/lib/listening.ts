@@ -1,12 +1,11 @@
-import type { Category, Word } from '@/lib/vocabulary';
+import type { Word } from '@/lib/vocabulary';
 import type { SpeechLanguage } from '@/lib/speech';
-import { expandFolderCategoryIds, matchesSelectionFilters, type Folder } from '@/lib/wordFilters';
+import { matchesSelectionFilters } from '@/lib/wordFilters';
 import { orderWords } from '@/lib/wordSort';
 import type { GameSetupConfig } from '@/lib/games/gameConfig';
 
-export function selectListeningWordsFromConfig(words: Word[], config: GameSetupConfig, folders?: Folder[], categories?: Category[]): Word[] {
-  const categoryIds = folders && categories ? expandFolderCategoryIds(config.categoryIds, folders, categories) : config.categoryIds;
-  const filtered = words.filter((word) => matchesSelectionFilters(word, { ...config, categoryIds }, folders, categories));
+export function selectListeningWordsFromConfig(words: Word[], config: GameSetupConfig): Word[] {
+  const filtered = words.filter((word) => matchesSelectionFilters(word, config));
   return orderWords(filtered, config.order, config.alphabetLanguage);
 }
 

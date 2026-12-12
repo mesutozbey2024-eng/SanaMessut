@@ -15,13 +15,12 @@ import {
   type ExportWordSort,
 } from '@/lib/wordExport';
 import { openPrintableWordList } from '@/lib/wordPrint';
-import { FAVORITES_OPTION_ID, FOLDER_PREFIX, expandFolderCategoryIds } from '@/lib/wordFilters';
-import { type Category, type Folder, type Word } from '@/lib/vocabulary';
+import { FAVORITES_OPTION_ID } from '@/lib/wordFilters';
+import { type Category, type Word } from '@/lib/vocabulary';
 
 interface BulkExportModalProps {
   words: Word[];
   categories: Category[];
-  folders?: Folder[];
   onClose: () => void;
   initialCategoryIds?: string[];
 }
@@ -82,7 +81,7 @@ function FilterChip({ active, label, onClick }: { active: boolean; label: string
   );
 }
 
-export default function BulkExportModal({ words, categories, folders = [], onClose, initialCategoryIds = [] }: BulkExportModalProps) {
+export default function BulkExportModal({ words, categories, onClose, initialCategoryIds = [] }: BulkExportModalProps) {
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [formatOpen, setFormatOpen] = useState(false);
   const [fieldsOpen, setFieldsOpen] = useState(false);
@@ -96,16 +95,10 @@ export default function BulkExportModal({ words, categories, folders = [], onClo
   const [exportError, setExportError] = useState<string | null>(null);
 
   const visibleCategories = useMemo(() => {
-    const folderChips = folders.map((folder) => ({
-      id: FOLDER_PREFIX + folder.id,
-      name: folder.name,
-    }));
-    const listChips = categories.map((category) => ({ id: category.id, name: category.name }));
-    const combined = [...folderChips, ...listChips];
-    if (sort === 'default') return combined;
+    if (sort === 'default') return categories;
     const collator = new Intl.Collator('tr', { sensitivity: 'base' });
-    return [...combined].sort((a, b) => sort === 'asc' ? collator.compare(a.name, b.name) : collator.compare(b.name, a.name));
-  }, [categories, folders, sort]);
+    return [...categories].sort((a, b) => sort === 'asc' ? collator.compare(a.name, b.name) : collator.compare(b.name, a.name));
+  }, [categories, sort]);
 
   const selected = useMemo(
     () =>
@@ -115,12 +108,10 @@ export default function BulkExportModal({ words, categories, folders = [], onClo
           learningStatuses: [],
           favoritesOnly: false,
           limit: null,
-          folders,
-          categories,
         }),
         sort,
       ),
-    [words, categoryIds, sort, folders, categories],
+    [words, categoryIds, sort],
   );
 
   const orderedFields = VISIBLE_EXPORT_FIELDS.map((field) => field.value).filter((field) => fields.includes(field));
@@ -202,12 +193,12 @@ export default function BulkExportModal({ words, categories, folders = [], onClo
                 active={categoryIds.includes(FAVORITES_OPTION_ID)}
                 onClick={() => setCategoryIds((current) => toggleItem(current, FAVORITES_OPTION_ID))}
               />
-              {visibleCategories.map((item) => (
+              {visibleCategories.map((category) => (
                 <FilterChip
-                  key={item.id}
-                  label={item.name}
-                  active={categoryIds.includes(item.id)}
-                  onClick={() => setCategoryIds((current) => toggleItem(current, item.id))}
+                  key={category.id}
+                  label={category.name}
+                  active={categoryIds.includes(category.id)}
+                  onClick={() => setCategoryIds((current) => toggleItem(current, category.id))}
                 />
               ))}
             </div>

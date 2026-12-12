@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Heart, SlidersHorizontal, XCircle } from 'lucide-react';
 import FlashcardGame from '@/components/games/FlashcardGame';
 import GameFilterFields from '@/components/games/GameFilterFields';
@@ -7,7 +7,6 @@ import ListeningGame from '@/components/games/ListeningGame';
 import ListeningSettingsPanel from '@/components/listening/ListeningSettingsPanel';
 import LearningBattery from '@/components/LearningBattery';
 import { useDismissOnOutside } from '@/hooks/useDismissOnOutside';
-import { useBackLayer } from '@/hooks/useBackLayer';
 import { useGameSettings } from '@/hooks/useGameSettings';
 import { useStoredState } from '@/hooks/useStoredState';
 import { useLibrary } from '@/contexts/LibraryContext';
@@ -26,7 +25,7 @@ import {
 } from '@/lib/listening';
 import { getGameProgress, getLearningProgress } from '@/lib/learningProgress';
 import { isGameWrong } from '@/lib/games/wordProgress';
-import { FAVORITES_OPTION_ID, FOLDER_PREFIX, isCategoryInFolder, matchesSelectionFilters } from '@/lib/wordFilters';
+import { FAVORITES_OPTION_ID, matchesSelectionFilters } from '@/lib/wordFilters';
 import type { GameId, QuizGameId } from '@/lib/games/types';
 import type { Word } from '@/lib/vocabulary';
 
@@ -53,8 +52,12 @@ interface ActiveGame {
   attempt: number;
 }
 
-export default function GamesPage() {
-  const { words, categories, folders } = useLibrary();
+interface GamesPageProps {
+  registerPanelCloser?: (closer: (() => void) | null) => void;
+}
+
+export default function GamesPage({ registerPanelCloser }: GamesPageProps) {
+  const { words, categories } = useLibrary();
   const gameConfig = useGameSettings();
   const [showFilterSettings, setShowFilterSettings] = useState(false);
   const [showListeningSettings, setShowListeningSettings] = useState(false);
@@ -67,16 +70,18 @@ export default function GamesPage() {
     'sanasto.listeningModes',
     { fiTrOrder: 'fi_tr', trFiOrder: 'tr_fi' },
   );
-  // Geri tuşu için: önce açık alt akordiyon (filtreler/dinleme ayarları),
-  // sonra oyun ekranı, en son Oyunlar ana menüsü kapanır.
-  const openGamePanels = showFilterSettings || showListeningSettings;
-  useBackLayer(openGamePanels, () => {
+  const closeOpenPanels = useCallback(() => {
     setShowFilterSettings(false);
     setShowListeningSettings(false);
-  });
+  }, []);
+
+  useEffect(() => {
+    registerPanelCloser?.(closeOpenPanels);
+    return () => registerPanelCloser?.(null);
+  }, [registerPanelCloser, closeOpenPanels]);
 
   const settingsRef = useRef<HTMLDivElement>(null);
-  useDismissOnOutside(settingsRef, openGamePanels, () => {
+  useDismissOnOutside(settingsRef, showFilterSettings || showListeningSettings, () => {
     setShowFilterSettings(false);
     setShowListeningSettings(false);
   });
@@ -84,17 +89,17 @@ export default function GamesPage() {
   const categoryConfig: GameSetupConfig = gameConfig.config;
 
   const gameWords = useMemo(
-    () => words.filter((word) => matchesSelectionFilters(word, categoryConfig, folders, categories)),
-    [words, categoryConfig, folders, categories],
+    () => words.filter((word) => matchesSelectionFilters(word, categoryConfig)),
+    [words, categoryConfig],
   );
 
   const poolByGame = useMemo(() => {
     const map = new Map<GameId, Word[]>();
     for (const def of GAME_DEFINITIONS) {
-      map.set(def.id, getCandidateWords(gameWords, categoryConfig, def.requiresImage, folders, categories));
+      map.set(def.id, getCandidateWords(gameWords, categoryConfig, def.requiresImage));
     }
     return map;
-  }, [gameWords, categoryConfig, folders, categories]);
+  }, [gameWords, categoryConfig]);
 
   const updateCategoryConfig = (next: GameSetupConfig) => {
     gameConfig.updateConfig(next);
@@ -102,7 +107,7 @@ export default function GamesPage() {
 
   const launchGame = (gameId: GameId) => {
     const def = GAME_DEFINITIONS.find((item) => item.id === gameId)!;
-    const selectedWords = selectGameWords(gameWords, categoryConfig, def.requiresImage, folders, categories);
+    const selectedWords = selectGameWords(gameWords, categoryConfig, def.requiresImage);
     const pool = poolByGame.get(gameId) ?? [];
     const wrongWords = selectedWords.filter((word) => isGameWrong(word, gameId));
     const gameWordList = wrongWords.length > 0 ? wrongWords : selectedWords;
@@ -188,15 +193,6 @@ export default function GamesPage() {
         if (id === FAVORITES_OPTION_ID) {
           const favWords = words.filter((word) => word.is_favorite);
           return { id, name: 'Favoriler', words: favWords };
-        }
-        if (id.startsWith(FOLDER_PREFIX)) {
-          const folderId = id.slice(FOLDER_PREFIX.length);
-          const folder = folders.find((item) => item.id === folderId);
-          const folderWords = words.filter((word) => {
-            const category = categories.find((item) => item.id === word.category_id);
-            return category ? isCategoryInFolder(category, folderId, folders) : false;
-          });
-          return { id, name: folder?.name ?? 'Bilinmeyen klasör', words: folderWords };
         }
         const category = categories.find((category) => category.id === id);
         const listWords = words.filter((word) => word.category_id === id);
@@ -297,7 +293,6 @@ export default function GamesPage() {
                 onChange={updateCategoryConfig}
                 categories={categories}
                 words={words}
-                folders={folders}
               />
               {gameConfig.saveError && (
                 <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">Ayarlar kaydedilemedi: {gameConfig.saveError}</p>

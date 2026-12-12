@@ -1,11 +1,13 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
 import AppShell, { SettingsPage, type TabId } from '@/components/AppShell';
-import { LibraryProvider, useLibrary } from '@/contexts/LibraryContext';import LearnPage from '@/pages/LearnPage';
+import { LibraryProvider, useLibrary } from '@/contexts/LibraryContext';
+import LearnPage from '@/pages/LearnPage';
 import GamesPage from '@/pages/GamesPage';
 
 function SignedInContent() {
   const [activeTab, setActiveTab] = useState<TabId>('games');
+  const [closeGamesPanels, setCloseGamesPanels] = useState<(() => void) | null>(null);
   const { isLoading, loadError, reload } = useLibrary();
 
   if (isLoading) {
@@ -40,8 +42,8 @@ function SignedInContent() {
   }
 
   return (
-    <AppShell activeTab={activeTab} onTabChange={setActiveTab}>
-      {activeTab === 'games' && <GamesPage />}
+    <AppShell activeTab={activeTab} onTabChange={setActiveTab} closePanels={closeGamesPanels ?? undefined}>
+      {activeTab === 'games' && <GamesPage registerPanelCloser={setCloseGamesPanels} />}
       {activeTab === 'categories' && <LearnPage />}
       {activeTab === 'settings' && <SettingsPage />}
     </AppShell>

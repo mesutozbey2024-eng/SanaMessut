@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ArrowDownAZ, ArrowUpDown } from 'lucide-react';
 import MultiSelectField from '@/components/MultiSelectField';
 import LearningBattery from '@/components/LearningBattery';
-import type { Category, Folder, Word } from '@/lib/vocabulary';
+import type { Category, Word } from '@/lib/vocabulary';
 import { getCategoryOptions, getLearningProgress, getSelectionProgress } from '@/lib/learningProgress';
 import { ALL_WORDS_OPTION_ID } from '@/lib/wordFilters';
 
@@ -12,7 +12,6 @@ interface CategoryFilterFieldProps {
   words: Word[];
   selected: string[];
   onChange: (selected: string[]) => void;
-  folders?: Folder[];
   excludeFavorites?: boolean;
   includeAllWords?: boolean;
   hideSelectionProgress?: boolean;
@@ -24,18 +23,17 @@ export default function CategoryFilterField({
   words,
   selected,
   onChange,
-  folders = [],
   excludeFavorites = false,
   includeAllWords = false,
   hideSelectionProgress = false,
 }: CategoryFilterFieldProps) {
   const [alphaSort, setAlphaSort] = useState(false);
   const options = useMemo(() => {
-    const categoryOptions = getCategoryOptions(categories, words, excludeFavorites, folders);
+    const categoryOptions = getCategoryOptions(categories, words, excludeFavorites);
     return includeAllWords
       ? [{ value: ALL_WORDS_OPTION_ID, label: 'Tüm kelimeler', progress: getLearningProgress(words) }, ...categoryOptions]
       : categoryOptions;
-  }, [categories, words, folders, excludeFavorites, includeAllWords]);
+  }, [categories, words, excludeFavorites, includeAllWords]);
   const sortedOptions = alphaSort
     ? [...options].sort((a, b) => a.label.localeCompare(b.label, 'tr-TR'))
     : options;

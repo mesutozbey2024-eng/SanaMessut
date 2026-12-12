@@ -21,7 +21,7 @@ interface WordsPageProps {
 }
 
 export default function WordsPage({ onBack }: WordsPageProps) {
-  const { words, categories, folders } = useLibrary();
+  const { words, categories } = useLibrary();
   useAppHeader(onBack ? { title: `Tüm Kelimeler (${words.length})`, onBack } : null);
   const [filters, setFilters] = useState<WordFilters>(DEFAULT_WORD_FILTERS);
   const [isExporting, setIsExporting] = useState(false);
@@ -37,8 +37,8 @@ export default function WordsPage({ onBack }: WordsPageProps) {
   const sortMode = sortSettings.mode;
 
   const visibleWords = useMemo(() => {
-    return sortWordsByListMode(filterWords(words, filters, folders, categories), sortMode);
-  }, [words, filters, sortMode, folders, categories]);
+    return sortWordsByListMode(filterWords(words, filters), sortMode);
+  }, [words, filters, sortMode]);
   const hasFilters = filters.search !== '' || filters.statuses.length > 0 || filters.favoritesOnly || filters.noImage || filters.categoryIds.some((id) => id !== ALL_WORDS_OPTION_ID);
   const updateFilters = (next: WordFilters) => {
     setFilters(next.categoryIds.length === 0 ? { ...next, categoryIds: [ALL_WORDS_OPTION_ID] } : next);
@@ -152,7 +152,6 @@ export default function WordsPage({ onBack }: WordsPageProps) {
         <BulkExportModal
           words={words}
           categories={categories}
-          folders={folders}
           onClose={() => setIsExporting(false)}
         />
       )}

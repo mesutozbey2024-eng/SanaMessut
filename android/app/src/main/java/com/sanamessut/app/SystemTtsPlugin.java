@@ -21,7 +21,6 @@ public class SystemTtsPlugin {
     private final WebView webView;
     private TextToSpeech tts;
     private final AtomicBoolean ready = new AtomicBoolean(false);
-    private String pendingCallbackId = null;
 
     public SystemTtsPlugin(Context context, WebView webView) {
         this.context = context;
@@ -90,75 +89,33 @@ public class SystemTtsPlugin {
             postJs(buildSpeakJs(callbackId, false, "Dil desteklenmiyor: " + languageTag));
             return;
         }
-        applyBestVoice(locale);
         tts.setSpeechRate(rate);
 
-        pendingCallbackId = callbackId;
+        final boolean[] done = { false };
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override
             public void onStart(String utteranceId) {}
 
             @Override
             public void onDone(String utteranceId) {
-                finishUtterance(utteranceId, true, null);
+                if (callbackId.equals(utteranceId)) {
+                    done[0] = true;
+                    postJs(buildSpeakJs(callbackId, true, null));
+                }
+                tts.setOnUtteranceProgressListener(null);
             }
 
             @Override
             @Deprecated
             public void onError(String utteranceId) {
-                finishUtterance(utteranceId, false, "Seslendirme hatası");
-            }
-
-            @Override
-            public void onStop(String utteranceId, boolean interrupted) {
-                // tts.stop() ile kesilen konuşma onDone üretmez; bekleme yapmaması
-                // için beklemedeki isteği hemen sonuçlandırıyoruz.
-                finishUtterance(utteranceId, false, "Seslendirme kesildi");
+                if (callbackId.equals(utteranceId)) {
+                    postJs(buildSpeakJs(callbackId, false, "Seslendirme hatası"));
+                }
             }
         });
 
         String tag = callbackId;
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, tag);
-    }
-
-    private synchronized void finishUtterance(String utteranceId, boolean ok, String error) {
-        if (!utteranceId.equals(pendingCallbackId)) return;
-        pendingCallbackId = null;
-        postJs(buildSpeakJs(utteranceId, ok, error));
-    }
-
-    /** Motorun sunduğu en kaliteli sesi seçer: tam yerel eşleşme ve kaliteli
-     * ses adları (neural/natural vb.) önceliklendirilir. */
-    private void applyBestVoice(Locale locale) {
-        try {
-            java.util.Set<android.speech.tts.Voice> voices = tts.getVoices();
-            if (voices == null || voices.isEmpty()) return;
-            android.speech.tts.Voice best = null;
-            int bestScore = Integer.MIN_VALUE;
-            String lang = locale.getLanguage();
-            for (android.speech.tts.Voice voice : voices) {
-                Locale vLocale = voice.getLocale();
-                if (vLocale == null) continue;
-                int score = 0;
-                if (vLocale.getLanguage().equals(lang)) {
-                    score += 100;
-                    if (vLocale.getCountry().equals(locale.getCountry())) score += 50;
-                } else {
-                    continue;
-                }
-                String name = voice.getName().toLowerCase(Locale.ROOT);
-                if (name.contains("natural") || name.contains("neural") || name.contains("premium")
-                    || name.contains("enhanced") || name.contains("wavenet") || name.contains("studio")) score += 30;
-                if (name.contains("google")) score += 15;
-                if (!voice.getNetworkConnectionRequired()) score += 5;
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = voice;
-                }
-            }
-            if (best != null) tts.setVoice(best);
-        } catch (Exception ignored) {
-        }
     }
 
     private void postJs(String js) {
@@ -175,7 +132,6 @@ public class SystemTtsPlugin {
     @JavascriptInterface
     public void stop() {
         if (tts != null) {
-            pendingCallbackId = null;
             tts.stop();
         }
     }

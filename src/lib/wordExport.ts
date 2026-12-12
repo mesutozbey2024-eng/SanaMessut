@@ -1,7 +1,9 @@
-import { matchesSelectionFilters, ALL_LEARNING_STATUSES, expandFolderCategoryIds, type Folder } from '@/lib/wordFilters';
-import type { Category, LearningStatus, Word } from '@/lib/vocabulary';
+import { matchesSelectionFilters, ALL_LEARNING_STATUSES } from '@/lib/wordFilters';
 import {
   LEARNING_STATUS_OPTIONS,
+  type Category,
+  type LearningStatus,
+  type Word,
 } from '@/lib/vocabulary';
 import { buildXlsxBytes } from '@/lib/xlsxFile';
 
@@ -56,19 +58,14 @@ export interface ExportOptions {
   learningStatuses: LearningStatus[];
   favoritesOnly: boolean;
   limit: number | null;
-  folders?: Folder[];
-  categories?: Category[];
 }
 
 export function selectExportWords(words: Word[], options: ExportOptions): Word[] {
   const statuses = options.learningStatuses.length > 0 ? options.learningStatuses : ALL_LEARNING_STATUSES;
-  const categoryIds = options.folders && options.categories
-    ? expandFolderCategoryIds(options.categoryIds, options.folders, options.categories)
-    : options.categoryIds;
   const matching = words.filter(
     (word) =>
       matchesSelectionFilters(word, {
-        categoryIds,
+        categoryIds: options.categoryIds,
         learningStatuses: statuses,
         favoritesOnly: options.favoritesOnly,
       }),
