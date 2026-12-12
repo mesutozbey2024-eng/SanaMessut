@@ -11,6 +11,7 @@ import type { Category } from '@/lib/vocabulary';
 import CategoryDetailPage from '@/pages/CategoryDetailPage';
 import WordsPage from '@/pages/WordsPage';
 import { useDismissOnOutside } from '@/hooks/useDismissOnOutside';
+import { useBackLayer } from '@/hooks/useBackLayer';
 
 interface LearnPageProps {
   initialCategoryId?: string | null;
@@ -46,6 +47,12 @@ export default function LearnPage({ initialCategoryId = null }: LearnPageProps) 
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const toolsOpen = showCategorySearch || showAddPanel || showSortPanel;
+  useBackLayer(showCategorySearch, () => setShowCategorySearch(false));
+  useBackLayer(showAddPanel, () => {
+    setShowAddPanel(false);
+    setShowAddForm(false);
+  });
+  useBackLayer(showSortPanel, () => setShowSortPanel(false));
   useDismissOnOutside(panelRef, toolsOpen, () => {
     setShowCategorySearch(false);
     setShowAddPanel(false);

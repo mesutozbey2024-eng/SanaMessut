@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronDown, Settings2, Volume2 } from 'lucide-react';
 import { useSpeechSettings, useVoices } from '@/hooks/useSpeechSettings';
+import { useBackLayer } from '@/hooks/useBackLayer';
 import { speak, stopSpeech } from '@/lib/speech';
 import {
   LANGUAGE_GAP_OPTIONS,
@@ -34,6 +35,8 @@ function CollapsibleSection({
   defaultOpen?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
+  // Alt ayar akordiyonu açıkken sistem geri tuşu önce onu kapatır.
+  useBackLayer(isOpen, () => setIsOpen(false));
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200">
       <button

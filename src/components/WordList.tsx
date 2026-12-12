@@ -6,6 +6,7 @@ import WordFormModal from '@/components/WordFormModal';
 import ConfirmModal from '@/components/ConfirmModal';
 import AutoImageModal from '@/components/AutoImageModal';
 import BulkWordActionsModal from '@/components/BulkWordActionsModal';
+import { useBackLayer } from '@/hooks/useBackLayer';
 import { useLibrary } from '@/contexts/LibraryContext';
 import type { LearningStatus, Word } from '@/lib/vocabulary';
 
@@ -34,6 +35,12 @@ export default function WordList({ words, emptyTitle, emptyText }: WordListProps
   const [showBulkActions, setShowBulkActions] = useState(false);
   const [showBulkDelete, setShowBulkDelete] = useState(false);
   const [showBulkImages, setShowBulkImages] = useState(false);
+  // Seçme modu açıkken sistem geri tuşu önce seçme modunu kapatır;
+  // "Seçenekler" paneli Modal olduğu için onu yine modal yığını kapatır.
+  useBackLayer(isSelecting && !showBulkActions, () => {
+    setSelectedIds([]);
+    setIsSelecting(false);
+  });
   const wordIds = useMemo(() => new Set(words.map((word) => word.id)), [words]);
 
   useEffect(() => {

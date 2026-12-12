@@ -7,7 +7,6 @@ import GamesPage from '@/pages/GamesPage';
 
 function SignedInContent() {
   const [activeTab, setActiveTab] = useState<TabId>('games');
-  const [closeGamesPanels, setCloseGamesPanels] = useState<(() => void) | null>(null);
   const { isLoading, loadError, reload } = useLibrary();
 
   if (isLoading) {
@@ -42,8 +41,8 @@ function SignedInContent() {
   }
 
   return (
-    <AppShell activeTab={activeTab} onTabChange={setActiveTab} closePanels={closeGamesPanels ?? undefined}>
-      {activeTab === 'games' && <GamesPage registerPanelCloser={setCloseGamesPanels} />}
+    <AppShell activeTab={activeTab} onTabChange={setActiveTab}>
+      {activeTab === 'games' && <GamesPage />}
       {activeTab === 'categories' && <LearnPage />}
       {activeTab === 'settings' && <SettingsPage />}
     </AppShell>

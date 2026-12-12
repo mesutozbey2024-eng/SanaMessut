@@ -5,6 +5,7 @@ import { Capacitor } from '@capacitor/core';
 import ConfirmModal from '@/components/ConfirmModal';
 import StickyHeader from '@/components/StickyHeader';
 import { AppHeaderProvider, type AppHeaderState } from '@/contexts/AppHeaderContext';
+import { closeTopLayer } from '@/lib/modalStack';
 
 import { useAuth } from '@/contexts/AuthContext';
 import { useLibrary } from '@/contexts/LibraryContext';
@@ -34,11 +35,10 @@ const TAB_TITLES: Record<TabId, string> = {
 interface AppShellProps {
   activeTab: TabId;
   onTabChange: (tab: TabId) => void;
-  closePanels?: () => void;
   children: ReactNode;
 }
 
-export default function AppShell({ activeTab, onTabChange, closePanels, children }: AppShellProps) {
+export default function AppShell({ activeTab, onTabChange, children }: AppShellProps) {
   const [pageHeader, setPageHeader] = useState<AppHeaderState | null>(null);
   const updatePageHeader = (next: AppHeaderState | null) => {
     setPageHeader((current) => (
@@ -58,7 +58,6 @@ export default function AppShell({ activeTab, onTabChange, closePanels, children
   // 3) Listeler/Kelimeler veya Ayarlar ana ekranındaysa Oyunlar menüsüne dön.
   // 4) Oyunlar ana menüsünde uygulamadan çık.
   const backRef = useRef<(() => void) | null>(null);
-  const panelCloseRef = useRef<(() => void) | null>(null);
   backRef.current = pageHeader?.onBack ?? null;
 
   const activeTabRef = useRef(activeTab);
@@ -80,12 +79,10 @@ export default function AppShell({ activeTab, onTabChange, closePanels, children
     void import('@capacitor/app').then(({ App }) => {
       if (cancelled) return;
       const listener = App.addListener('backButton', () => {
+        // Önce en üstteki açık panel/modal kapanır; sonra sayfa geri gider.
+        if (closeTopLayer()) return;
         if (backRef.current) {
           backRef.current();
-          return;
-        }
-        if (panelCloseRef.current) {
-          panelCloseRef.current();
           return;
         }
         if (handleRootBack()) return;
@@ -99,14 +96,9 @@ export default function AppShell({ activeTab, onTabChange, closePanels, children
     };
   }, []);
 
-  useEffect(() => {
-    panelCloseRef.current = closePanels ?? null;
-  }, [closePanels]);
-
   // Tarayıcı/PWA tarafında sistem geri tuşu sayfa geçmişi üzerinden gelir.
-  // Her sekme/alt sayfa/panel için bir geçmiş kaydı tutulur; popstate ile aynı
-  // hiyerarşi uygulanır. Yalnızca Oyunlar ana menüsünde, hiç kayıt kalmadığında
-  // varsayılan davranış (uygulamadan çıkış) oluşur.
+  // Her panel/sekme/alt sayfa için bir geçmiş kaydı tutulur: panel kapanınca
+  // katman bir geçmiş kaydını yeniden doldurur ki sayfa geçmişi tüketilmesin.
   const historyDepthRef = useRef(0);
   const programmaticPopRef = useRef(false);
 
@@ -118,12 +110,14 @@ export default function AppShell({ activeTab, onTabChange, closePanels, children
         return;
       }
       historyDepthRef.current = Math.max(0, historyDepthRef.current - 1);
-      if (backRef.current) {
-        backRef.current();
+      if (closeTopLayer()) {
+        // Panel kapandı; sayfa geçmişini eski haline getirmek için kayıt ekleyin.
+        window.history.pushState({ smNav: 'layer' }, '');
+        historyDepthRef.current += 1;
         return;
       }
-      if (panelCloseRef.current) {
-        panelCloseRef.current();
+      if (backRef.current) {
+        backRef.current();
         return;
       }
       handleRootBack();
@@ -133,11 +127,10 @@ export default function AppShell({ activeTab, onTabChange, closePanels, children
   }, []);
 
   const hasPageBack = !!pageHeader?.onBack;
-  const hasPanelClose = !!closePanels;
 
   useEffect(() => {
     if (Capacitor.isNativePlatform()) return;
-    const desired = (activeTab !== 'games' ? 1 : 0) + (hasPageBack ? 1 : 0) + (hasPanelClose ? 1 : 0);
+    const desired = (activeTab !== 'games' ? 1 : 0) + (hasPageBack ? 1 : 0);
     const current = historyDepthRef.current;
     if (desired === current) return;
     if (desired > current) {
@@ -148,7 +141,7 @@ export default function AppShell({ activeTab, onTabChange, closePanels, children
       window.history.go(desired - current);
       historyDepthRef.current = desired;
     }
-  }, [activeTab, hasPageBack, hasPanelClose]);
+  }, [activeTab, hasPageBack]);
 
   useEffect(() => {
     const root = document.documentElement;

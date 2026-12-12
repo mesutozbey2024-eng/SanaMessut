@@ -16,7 +16,7 @@ export default function Modal({ title, onClose, children, maxWidthClass = 'max-w
   });
 
   useEffect(() => {
-    const id = openModal();
+    const id = openModal(() => onCloseRef.current());
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && isTopModal(id)) onCloseRef.current();
     };

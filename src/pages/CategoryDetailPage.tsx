@@ -14,6 +14,7 @@ import WordFilterBar from '@/components/WordFilterBar';
 import WordImportModal from '@/components/WordImportModal';
 import WordList from '@/components/WordList';
 import { useDismissOnOutside } from '@/hooks/useDismissOnOutside';
+import { useBackLayer } from '@/hooks/useBackLayer';
 import { useStoredState } from '@/hooks/useStoredState';
 import { useLibrary } from '@/contexts/LibraryContext';
 import { ALL_WORDS_OPTION_ID, EMPTY_WORD_FILTERS, filterWords, type WordFilters } from '@/lib/wordFilters';
@@ -86,6 +87,8 @@ function CategoryWordsTab({
   const [isImporting, setIsImporting] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  useBackLayer(showSearch, () => setShowSearch(false));
+  useBackLayer(showFilters, () => setShowFilters(false));
   const filterContainerRef = useRef<HTMLDivElement>(null);
   useDismissOnOutside(filterContainerRef, showFilters || showSearch, () => {
     setShowFilters(false);
