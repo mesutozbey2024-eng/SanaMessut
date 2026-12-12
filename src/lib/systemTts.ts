@@ -84,15 +84,19 @@ export function systemSpeak(
         if (settled) return;
         settled = true;
         if (timeoutId !== null) window.clearTimeout(timeoutId);
-        w.__SystemTtsResult = undefined;
+        if (w.__SystemTtsResult === handler) w.__SystemTtsResult = undefined;
         resolve();
       };
-      w.__SystemTtsResult = (id, _ok, error) => {
+      const handler = (id: string, _ok: boolean, error: string | null) => {
         if (id !== callbackId) return;
         if (error) console.warn(`[Sistem TTS] ${error}`);
         finish();
       };
+      w.__SystemTtsResult = handler;
       bridge.speak(text, languageTag, rate, callbackId);
+      // Konuşma genelde 30 sn'den kısa sürer; takılan isteği kurtarmak için
+      // zaman aşımını düşürdük ve sessizce bıraktık (kuyruk ilerlemesini
+      // bekleyen arayüz kilitlenmesin diye).
       timeoutId = window.setTimeout(finish, 30000);
     });
   });

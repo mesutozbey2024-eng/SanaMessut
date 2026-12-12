@@ -2,63 +2,46 @@
 
 ## Product intent & audience
 
-- **SanaMessut** by Zehradgnozby Ux — vocabulary/word-learning app (earlier name "Sanasto9" is outdated), Vite + React via Bolt/StackBlitz.
-- App includes game list, playable sessions, settings, listening settings, signup, word lists ("Tüm Kelimeler", "Favoriler", "Kelime Listeleri"), onboarding/repair flow, batch word adding, word image assignment (AI-generated + batch + device upload + Google AI Mode), export ("Dışa Aktar") flow, trash (geri dönüşüm kutusu) with restore/permanent delete.
-- Backend: remote Supabase (URL + anon key embedded in `src/lib/supabase.ts`, synced with `.env`); Cloudflare Workers/AI used for word-meaning generation and AI image generation.
+- **SanaMessut** by Zehradgnozby Ux — vocabulary/word-learning app (earlier name "Sanasto9" outdated), Vite + React via Bolt/StackBlitz.
+- Features: game list, playable sessions, settings, listening settings, signup, word lists + **folders (nested)**, favorites, onboarding/repair flow, batch word adding, AI/batch/device/Google-AI image assignment, export/import flow, trash with restore/permanent delete, long-press bulk word management.
+- Backend: remote Supabase (URL + anon key in `src/lib/supabase.ts`, synced with `.env`); Cloudflare Workers/AI for word-meaning and image generation.
 - User communicates in Turkish; assistant responds in Turkish.
-- User transfers project Bolt → GitHub → new Bolt accounts; cross-account portability is a core requirement. GitHub repo: `mesutozbey8844-bot/SanaMessut`.
-- Offline Android app goal: completed. Capacitor + Android platform, app id `com.sanamessut.app`.
-- User consistently demands scoped changes: nothing outside requested edits may be altered or broken; never delete/reset user data. PWA-side code must not be touched when fixing APK-only issues.
+- Cross-account portability (Bolt → GitHub → Bolt) is a core requirement. GitHub repo: `mesutozbey8844-bot/SanaMessut`.
+- Offline Android app completed: Capacitor + Android, app id `com.sanamessut.app`. PWA remains primary web target.
+- User demands scoped changes only; never touch PWA code when fixing APK-only issues; never delete/reset user data.
 
 ## Brand personality & voice
 
-- User values non-breaking fixes, root-cause explanations, simple-language Turkish reports, and avoiding wasted tokens on repeat debugging.
-- Honest test reporting required: untested features must not be reported as working.
-- If a response is cut off, resume from where it stopped — continue without restarting.
-- Tasks can span sessions (Bolt token limits).
+- Non-breaking fixes, root-cause explanations, plain Turkish reports, no wasted tokens on repeat debugging.
+- Honest test reporting: untested features must not be reported as working.
+- If a response hits the token limit mid-task, **resume exactly where it stopped** — never restart; tasks span sessions.
+- Confirm pending steps across sessions (retests, secret updates, device tests).
 
 ## Visual design & UX direction
 
-- App shell: **top header bar** + **bottom navigation**; both hidden during active game sessions, restored on completion/exit.
-- **Bottom nav:** blue default; selected tab darker tone + light-blue background highlight.
-- **Back buttons:** unified translucent light-blue background with thin blue border.
-- "Listeler ve kelimeler" cards: icons left of title, reduced height. Word-list names centered in card (equal left/right spacing, latest change).
-- Listening settings button on game screen: small, thin, less prominent; selected word-lists box uses light-blue background.
-- Login screen has a **"Bağlantıyı test et"** self-diagnosis button.
-- **Repair button** appears only when a service worker controls the page.
-- Writing games show blue/green feedback flashes that auto-fade.
-- **Game top bar:** title, close (X), word counter all **blue**; button/background colors untouched (all games).
-- **Word management (long-press selection mode):** "Tümünü seç" and "Seçenekler" buttons both normal (dark) blue; all bulk/single actions live in the "Seçenekler" panel (opens for single-word selection too).
-- **Seçenekler panel labels:** "Görsel ata" → "Otomatik Görsel Oluştur"; "Durum" → "Öğrenme Durumunu Değiştir".
-- **Image selection dialog:** three buttons ("Otomatik Görsel Oluştur", "Google AI Mode", "Cihazdan Seç") laid out side-by-side in one row, equal widths (latest change).
-- **Export screen ("Eklenecek bilgiler")**: "Öğrenme durumu", "Favori", "Görsel bağlantısı" options removed from that section only.
-- **Desktop-only game fitting:** on wide screens game content (including images) scales down proportionally to fit without scrollbars or clipping; phone/APK game screens untouched (single pixel unchanged).
-- **Native Android safe areas** must be **blue** via native edge-to-edge overlay (Android 15 defaults to white).
-- **Android system back-button hierarchy:** game → "Oyunlar"; inside "Listeler ve Kelimeler" → parent list screen → "Oyunlar"; main screens → "Oyunlar" (no app exit); panels close first; on "Oyunlar" home → exit app. Applies to APK and browser/PWA.
+- App shell: **top header + bottom nav**; both hidden during active game sessions, restored on completion/exit. Bottom nav blue; selected tab darker + light-blue highlight. Back buttons: translucent light-blue with thin blue border.
+- List cards: icons left of title, reduced height; list names centered. Folder cards: yellow folder icon, mixed in with lists, click opens folder; header shows folder/list name; header + back return to parent folder.
+- "Yeni" button (replaces "Yeni liste") opens "Yeni liste" / "Yeni klasör" options; folders selectable in all list filters (games, export, bulk move/copy) and filter all contained lists.
+- Game top bar: title, X, word counter all blue; button/background colors untouched. Writing games show auto-fading blue/green feedback flashes.
+- Listening settings button small/thin; selected word-lists box light-blue. Repair button only when a service worker controls the page. Login has "Bağlantıyı test et" self-diagnosis.
+- Long-press word mode: "Tümünü seç"/"Seçenekler" both dark blue; all bulk/single actions in "Seçenekler" panel ("Otomatik Görsel Oluştur", "Öğrenme Durumunu Değiştir" labels). Image dialog: three buttons in one equal-width row.
+- Export "Eklenecek bilgiler" section omits "Öğrenme durumu", "Favori", "Görsel bağlantısı".
+- Desktop-only: game content (incl. images) scales proportionally to fit, no scrollbars/clipping; phone/APK screens untouched.
+- Native Android safe areas blue via edge-to-edge overlay.
+- **System back hierarchy:** open panels/dialogs/accordions close topmost first, selection mode exits before page navigation; export/import-preview/filters/listening-settings accordions included; then page → parent → "Oyunlar"; on "Oyunlar" home → exit app (APK + browser/PWA).
 
 ## Decisions, constraints & rationale
 
-- Stack: **Vite + React**, Tailwind CSS, Lucide React icons, JSX, `@/` alias → `src/`. No extra UI packages (per `.bolt/prompt`).
-- **Correct database (current account):** Supabase ref `guuscloaawpxrynxjwlv`. Prior DBs (`pkvsbxlonyojzjofgodo`, `wbudzkzxdzzscwoaevja`, `ptmgthsocmcrzsvmaqyf`) all stale after transfers.
-- **Recurring transfer bug (4 occurrences, solved each time):** on Bolt→GitHub→Bolt transfers the `.env` appears missing but is present (hidden file). Root cause is stale embedded Supabase URL/key in `src/lib/supabase.ts`. Fix: overwrite embedded constants with current `.env` values, rebuild, verify no old ref remains in bundle, type-check. Signup "Failed to fetch" after transfer = same root cause.
-- **Transfer lesson:** after any account transfer, also check that Supabase Edge Functions are deployed on the new project — secrets alone are not enough. `generate-word-image` Edge Function was redeployed this way (bypassed stale "up to date" record by touching a comment); fix verified on device pending.
-- **GitHub Actions Secrets:** user given `VITE_SUPABASE_URL` (`https://guuscloaawpxrynxjwlv.supabase.co`) and `VITE_SUPABASE_ANON_KEY` (`eyJ...`) as copyable values. Until updated, Actions-built APKs point at the old DB. User confirmation pending.
-- **GitHub Actions APK pipeline (working, preserved):** workflow `.github/workflows/android-apk.yml`; user's edits removing `capacitor-cordova-android-plugins` from `android/settings.gradle` and `android/app/build.gradle` must be preserved.
-- Locally built APKs: signed `SanaMessut.apk` (~3.4 MB) + debug APK in project root; overwrite-install works. Play release needs user's own key (Play App Signing recommended).
-- **TTS architecture:** APK uses same Web Speech API (`speechSynthesis`) path as PWA by default; native TTS bridge only as fallback. Native `onDone` waits removed; zero-wait settings preserved. Speed persists locally with local-priority rule; voice dropdowns unfiltered with language in parentheses.
-- **Offline architecture (implemented and extended):**
-  - `public/sw.js`: caches app shell, JS/CSS, fonts, word images; never caches Supabase data requests; rewritten with automatic migration from old cache versions.
-  - `index.html`: registers own SW, cleans old/foreign workers, single reload only if a foreign worker was removed.
-  - `src/lib/offlineStore.ts`: key-value device storage (Capacitor-compatible); snapshots + pending progress queue now also persisted to local snapshot.
-  - `LibraryContext.tsx`: opens with last cached data when offline; results auto-synced when online; newer record wins on conflict (original rule kept).
-  - Offline-capable writes (queued, synced on reconnect): list add/rename/delete/reorder; word add (single + batch), edit, delete, move/copy between lists, favorite toggle, learning-status change. Games/tests/progress already offline.
-  - Online-only: signup/login, first data load, word CRUD sync conflicts, AI image generation, Google AI Mode, device image upload, trash restore/permanent delete (data-loss risk), bulk list-wide operations, cloud sync.
-- **Android build environment (Debian 12):** SDK 36, Java 21 (Adoptium), Gradle wrapper; environment resets between sessions — recurring `local.properties` rewrite and `MainActivity` one-line access fix. Env/build fixes only — app code untouched.
-- Builds verified after changes; hard refresh (Ctrl+Shift+R) for cache issues. Known pre-existing lint: 3 errors in service worker file, unrelated.
-- **PWA redeploy requirement:** browser-side changes go live only after user republishes from Bolt.
-- Cloudflare AI image generation: uses FLUX model (deprecated SDXL replaced) with correct request shape.
+- Stack: Vite + React, Tailwind, Lucide React, JSX, `@/` → `src/` alias; no extra UI packages (per `.bolt/prompt`).
+- **Correct Supabase ref: `guuscloaawpxrynxjwlv`** (prior refs stale after transfers). Transfer checklist: overwrite embedded Supabase constants in `src/lib/supabase.ts` from `.env`, rebuild, verify no old ref in bundle, type-check, **redeploy Edge Functions** (secrets alone insufficient; force redeploy by touching a comment).
+- GitHub Actions Secrets (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANOON_KEY`-style) update pending; until then Actions APKs point at old DB. Workflow `android-apk.yml` works; preserve user's `capacitor-cordova-android-plugins` removals. Locally built signed `SanaMessut.apk` (~3.4 MB) + debug APK in root; Play release needs user's own key.
+- **TTS architecture:** APK uses Web Speech path by default, native bridge fallback. Latest session: APK bridge now picks highest-quality voice (neural/natural priority) and fixed 30 s hang by catching `onStop`/interrupt signals; `systemSpeak` no longer silently blocks. Native `onDone` waits removed; zero-wait settings kept; speed persists locally, voice dropdowns unfiltered with language in parentheses.
+- **PWA background listening fix:** Chrome stops speech synthesis when screen sleeps, errors counted as "done", queue raced to end and showed game-over. Fixed: web speech path retries errors and replays same word; listening player now waits on failing word instead of ending queue. Untested on device.
+- **Offline:** `public/sw.js` (app shell + assets, never Supabase data, auto cache migration); `index.html` SW registration with foreign-worker cleanup; `offlineStore.ts` device storage + snapshots + pending queue; `LibraryContext.tsx` cached-first open, auto-sync on reconnect, newer-record-wins. Queued writes: list add/rename/delete/reorder, word add/edit/delete/move/copy, favorite, learning status. Online-only: auth, first load, AI images, Google AI Mode, device uploads, trash restore/delete, bulk list ops, cloud sync.
+- Android build env (Debian 12): SDK 36, Java 21, Gradle wrapper; env resets between sessions — recurring `local.properties` rewrite + `MainActivity` one-line fix; app code untouched by env fixes.
+- Builds verified after changes; hard refresh for cache; known pre-existing lint (3 errors in SW file). PWA changes go live only after user republishes from Bolt; APK changes need new build. Cloudflare image gen uses FLUX (SDXL deprecated).
 
 ## Open questions & assumptions
 
-- **Unverified by user (latest session):** three UI fixes (image-dialog button row, list-name centering, desktop game-screen fitting), and all live offline scenarios — offline open with cached data, queued-write sync on reconnect, phone/APK-side offline behavior. Suggested test: open once online, enable airplane mode, play a game + add a word, reconnect and watch sync.
-- **Still pending from earlier:** `generate-word-image` retest, GitHub Actions Secrets update, device testing of back-butt…
+- **Unverified on device (latest session):** system back-button full hierarchy (panels/accordions/selection ordering), folders incl. nesting and filtering, PWA background listening fix, APK voice quality + stop-hang fix. Ask user to test and report.
+- **Still pending earlier:** `generate-word-image` retest, GitHub Actions Secrets update confirmation, live offline scenarios (cached open, queued-write sync, airplane-mode test), desktop fitting + image-dialog row + list-name centering UI fixes.
