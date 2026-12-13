@@ -27,3 +27,7 @@ export async function uploadWordImage(userId: string, file: File): Promise<strin
   if (error) throw error;
   return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 }
+
+export async function uploadSentenceImage(userId: string, file: File): Promise<string> {
+  return uploadWordImage(userId, file);
+}
