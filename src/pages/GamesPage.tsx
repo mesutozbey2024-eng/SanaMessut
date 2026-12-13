@@ -19,6 +19,7 @@ import {
   type GameSetupConfig,
 } from '@/lib/games/gameConfig';
 import { GAME_DEFINITIONS, getNextGameDefinition } from '@/lib/games/gameDefinitions';
+import SentenceGamesPage from '@/pages/SentenceGamesPage';
 import {
   DEFAULT_LISTENING_SETTINGS,
   type ListeningOrder,
@@ -55,6 +56,7 @@ interface ActiveGame {
 
 export default function GamesPage() {
   const { words, categories } = useLibrary();
+  const [section, setSection] = useState<'words' | 'sentences'>('words');
   const gameConfig = useGameSettings();
   const [showFilterSettings, setShowFilterSettings] = useState(false);
   const [showListeningSettings, setShowListeningSettings] = useState(false);
@@ -204,8 +206,18 @@ export default function GamesPage() {
     updateCategoryConfig({ ...categoryConfig, wrongOnly: !categoryConfig.wrongOnly });
   };
 
+  if (section === 'sentences' && !activeGame) {
+    return (
+      <div className="space-y-4">
+        <GameSectionSwitcher section={section} onChange={setSection} />
+        <SentenceGamesPage />
+      </div>
+    );
+  }
+
   return (
     <div ref={settingsRef} className="space-y-4">
+      <GameSectionSwitcher section={section} onChange={setSection} />
       {gameWords.length === 0 && (
         <p className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-800">
           Oynamak için kelimeler gerekli. Listeler ve Kelimeler sekmesinden liste seçip kelime ekleyin.
@@ -328,6 +340,29 @@ export default function GamesPage() {
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+function GameSectionSwitcher({ section, onChange }: { section: 'words' | 'sentences'; onChange: (next: 'words' | 'sentences') => void }) {
+  return (
+    <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
+      <button
+        type="button"
+        onClick={() => onChange('words')}
+        aria-pressed={section === 'words'}
+        className={`rounded-xl px-4 py-2 text-sm font-bold transition ${section === 'words' ? 'bg-blue-700 text-white shadow-sm' : 'text-slate-600 hover:bg-white/60'}`}
+      >
+        Kelime Oyunları
+      </button>
+      <button
+        type="button"
+        onClick={() => onChange('sentences')}
+        aria-pressed={section === 'sentences'}
+        className={`rounded-xl px-4 py-2 text-sm font-bold transition ${section === 'sentences' ? 'bg-blue-700 text-white shadow-sm' : 'text-slate-600 hover:bg-white/60'}`}
+      >
+        Cümle Oyunları
+      </button>
     </div>
   );
 }

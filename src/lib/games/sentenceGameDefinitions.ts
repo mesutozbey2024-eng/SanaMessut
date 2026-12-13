@@ -115,4 +115,10 @@ export function isSentenceQuizGame(id: SentenceGameId): id is SentenceQuizGameId
   return id !== 'sentence-flashcards' && id !== 'sentence-listen-fi-tr' && id !== 'sentence-listen-tr-fi';
 }
 
+export function getNextSentenceGameDefinition(currentId: SentenceGameId): SentenceGameDefinition | null {
+  const index = SENTENCE_GAME_DEFINITIONS.findIndex((item) => item.id === currentId);
+  if (index === -1 || index + 1 >= SENTENCE_GAME_DEFINITIONS.length) return null;
+  return SENTENCE_GAME_DEFINITIONS[index + 1];
+}
+
 export const PUZZLE_ICON = Puzzle;
