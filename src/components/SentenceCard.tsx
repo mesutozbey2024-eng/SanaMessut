@@ -105,7 +105,7 @@ export default function SentenceCard({ sentence, onEdit, onDelete, isExpanded, o
           </button>
         )}
         <div className="min-w-0">
-          <h3 className="break-words text-base font-bold leading-6 text-slate-900">{sentence.finnish}</h3>
+          <h3 className="break-words text-lg font-bold leading-6 text-slate-900">{sentence.finnish}</h3>
           <p className="break-words text-sm leading-5 text-slate-600">{sentence.turkish}</p>
         </div>
         <div className="mt-3 flex min-h-9 items-center justify-center gap-1.5 sm:gap-2">
@@ -163,6 +163,7 @@ export default function SentenceCard({ sentence, onEdit, onDelete, isExpanded, o
               <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-semibold">
                 {listName && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-700">{listName}</span>}
                 {sentence.grammar_note && <span className="break-words rounded-full bg-blue-50 px-2.5 py-1 text-blue-800">Not: {sentence.grammar_note}</span>}
+                {sentence.focus_expression && <span className="break-words rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-800">Odak: {sentence.focus_expression}</span>}
                 {!sentence.image_url && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-orange-100 px-2.5 py-1 text-orange-900">
                     <ImageOff className="h-3.5 w-3.5" /> Görsel yok

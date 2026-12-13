@@ -1,20 +1,34 @@
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowUpDown, ChevronRight, Download, Heart, MessageSquareText, Pencil, Plus, Search, Upload, X } from 'lucide-react';
+import { ArrowUpDown, ChevronRight, Download, FileUp, Heart, MessageSquareText, Pencil, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import ConfirmModal from '@/components/ConfirmModal';
 import LearningBattery from '@/components/LearningBattery';
+import MissingImageNotice from '@/components/MissingImageNotice';
 import Modal from '@/components/Modal';
 import SentenceBulkExportModal from '@/components/SentenceBulkExportModal';
+import SentenceFilterBar from '@/components/SentenceFilterBar';
 import SentenceFormModal from '@/components/SentenceFormModal';
 import SentenceImportModal from '@/components/SentenceImportModal';
 import SentenceList from '@/components/SentenceList';
-import StickyHeader from '@/components/StickyHeader';
+import SortDropdown from '@/components/SortDropdown';
 import { useSentences } from '@/contexts/SentenceContext';
+import { useAppHeader } from '@/contexts/AppHeaderContext';
 import { useBackLayer } from '@/hooks/useBackLayer';
 import { useDismissOnOutside } from '@/hooks/useDismissOnOutside';
 import { useStoredState } from '@/hooks/useStoredState';
 import { describeError } from '@/lib/errors';
-import { getSentenceProgress, type Sentence } from '@/lib/sentences';
+import {
+  EMPTY_SENTENCE_FILTERS,
+  filterSentences,
+  getSentenceProgress,
+  SENTENCE_ORDER_OPTIONS,
+  sortSentences,
+  type Sentence,
+  type SentenceFilters,
+  type SentenceOrder,
+} from '@/lib/sentences';
 import { orderSentenceLists, SENTENCE_LIST_SORT_KEY, SENTENCE_LIST_SORT_OPTIONS, type SentenceListSortMode } from '@/lib/sentenceSort';
+
+const SENTENCE_SORT_KEY = 'sanamessut.sentenceSort';
 
 const DRAG_MIME = 'text/sentence-list-id';
 const FAVORITES_ID = '__favorites__';
@@ -50,9 +64,6 @@ export default function SentencesPage() {
   const [selection, setSelection] = useState<Selection>(null);
   const [editingList, setEditingList] = useState<{ id: string; name: string } | null>(null);
   const [pendingDeleteListId, setPendingDeleteListId] = useState<string | null>(null);
-  const [addingToListId, setAddingToListId] = useState<string | null>(null);
-  const [showImport, setShowImport] = useState(false);
-  const [showExport, setShowExport] = useState(false);
   const [sortMode, setSortMode] = useStoredState<SentenceListSortMode>(SENTENCE_LIST_SORT_KEY, 'manual');
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
@@ -167,85 +178,31 @@ export default function SentencesPage() {
     const detail = (() => {
       if (selection.kind === 'all') {
         return {
-          title: `Tüm Cümleler (${sentences.length})`,
+          title: 'Tüm Cümleler',
           items: sentences,
         };
       }
       if (selection.kind === 'favorites') {
         return {
-          title: `Favori Cümleler (${favoriteSentences.length})`,
+          title: 'Favori Cümleler',
           items: favoriteSentences,
         };
       }
       if (selection.kind === 'unlisted') {
         return {
-          title: `Listesiz Cümleler (${unlistedSentences.length})`,
+          title: 'Listesiz Cümleler',
           items: unlistedSentences,
         };
       }
       const list = sentenceLists.find((item) => item.id === selection.id);
       const items = sentencesByList.get(selection.id) ?? [];
       return {
-        title: `${list?.name ?? 'Liste'} (${items.length})`,
+        title: list?.name ?? 'Liste',
         items,
       };
     })();
 
-    return (
-      <div className="space-y-4">
-        <StickyHeader title={detail.title} onBack={() => setSelection(null)} />
-        {addingToListId !== null && (
-          <SentenceFormModal
-            sentence={null}
-            defaultListId={addingToListId || null}
-            onClose={() => setAddingToListId(null)}
-          />
-        )}
-        {showImport && (
-          <SentenceImportModal
-            defaultListId={selection.kind === 'list' ? selection.id : null}
-            onClose={() => setShowImport(false)}
-          />
-        )}
-        {showExport && (
-          <SentenceBulkExportModal
-            sentences={detail.items}
-            lists={sentenceLists}
-            initialListIds={selection.kind === 'list' ? [selection.id] : []}
-            onClose={() => setShowExport(false)}
-          />
-        )}
-        <div className="flex flex-wrap justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => setShowImport(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-semibold text-blue-800 shadow-sm transition hover:bg-blue-100"
-          >
-            <Upload className="h-4 w-4" /> Toplu cümle ekle
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowExport(true)}
-            disabled={sentences.length === 0}
-            className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-semibold text-blue-800 shadow-sm transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Download className="h-4 w-4" /> Dışa Aktar
-          </button>
-          <button
-            type="button"
-            onClick={() => setAddingToListId(selection.kind === 'list' ? selection.id : '')}
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
-          >
-            <Plus className="h-4 w-4" /> Cümle ekle
-          </button>
-        </div>
-        <SentenceList
-          sentences={detail.items}
-          emptyTitle="Henüz cümle yok"
-          emptyText="Bu listede gösterilecek cümle bulunamadı."
-        />
-      </div>
-    );
+    return <SentenceDetail title={detail.title} items={detail.items} selection={selection} onBack={() => setSelection(null)} />;
   }
 
   return (
@@ -609,5 +566,203 @@ function SentenceListEditModal({
         </div>
       </div>
     </Modal>
+  );
+}
+
+function SentenceDetail({
+  title,
+  items,
+  selection,
+  onBack,
+}: {
+  title: string;
+  items: Sentence[];
+  selection: Exclude<Selection, null>;
+  onBack: () => void;
+}) {
+  const { sentenceLists } = useSentences();
+  const isFavorites = selection.kind === 'favorites';
+
+  const [filters, setFilters] = useState<SentenceFilters>(() =>
+    isFavorites ? { ...EMPTY_SENTENCE_FILTERS, listIds: [] } : EMPTY_SENTENCE_FILTERS,
+  );
+  const [showSearch, setShowSearch] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [showExport, setShowExport] = useState(false);
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [sortSettings, setSortSettings] = useStoredState<{ mode: SentenceOrder }>(SENTENCE_SORT_KEY, { mode: 'added' });
+
+  useBackLayer(showSearch, () => setShowSearch(false));
+  useBackLayer(showFilters, () => setShowFilters(false));
+
+  const filterContainerRef = useRef<HTMLDivElement>(null);
+  useDismissOnOutside(filterContainerRef, showFilters || showSearch, () => {
+    setShowFilters(false);
+    setShowSearch(false);
+  });
+
+  const scopedFilters = useMemo<SentenceFilters>(
+    () => ({ ...filters, listIds: isFavorites ? filters.listIds : [] }),
+    [filters, isFavorites],
+  );
+
+  const visibleSentences = useMemo(
+    () => sortSentences(filterSentences(items, scopedFilters), sortSettings.mode),
+    [items, scopedFilters, sortSettings.mode],
+  );
+
+  const hasNonListFilters =
+    filters.search !== '' ||
+    filters.statuses.length > 0 ||
+    filters.favoritesOnly ||
+    filters.noImage ||
+    (isFavorites && filters.listIds.length > 0);
+
+  useAppHeader({ title: `${title} (${items.length})`, onBack });
+
+  return (
+    <div className="space-y-4">
+      {!isFavorites && (
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setShowImport(true)}
+            className="inline-flex min-h-20 flex-col items-center justify-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm font-semibold text-blue-800 shadow-sm transition hover:bg-blue-100"
+          >
+            <FileUp className="h-5 w-5 shrink-0" /> <span>Yeni Cümle Ekle</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowExport(true)}
+            className="inline-flex min-h-20 flex-col items-center justify-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm font-semibold text-blue-800 shadow-sm transition hover:bg-blue-100"
+          >
+            <Download className="h-5 w-5 shrink-0" /> <span>Dışa Aktar</span>
+          </button>
+        </div>
+      )}
+      {isFavorites && (
+        <button
+          type="button"
+          onClick={() => setShowExport(true)}
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm font-semibold text-blue-800 shadow-sm transition hover:bg-blue-100"
+        >
+          <Download className="h-4 w-4 shrink-0" /> <span>Dışa aktar</span>
+        </button>
+      )}
+
+      {!isFavorites && (
+        <MissingImageNotice
+          itemLabel="cümle"
+          count={items.filter((sentence) => !sentence.image_url).length}
+          onShow={() => setFilters({ ...EMPTY_SENTENCE_FILTERS, noImage: true })}
+        />
+      )}
+
+      <div ref={filterContainerRef} className="space-y-2">
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            aria-expanded={showSearch}
+            onClick={() => {
+              setShowSearch((open) => !open);
+              setShowFilters(false);
+            }}
+            className="inline-flex min-h-16 flex-col items-center justify-center gap-0.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 shadow-sm transition hover:bg-blue-100"
+          >
+            <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Ara</span>
+          </button>
+          <button
+            type="button"
+            aria-label="Filtreler"
+            aria-expanded={showFilters}
+            onClick={() => {
+              setShowFilters((open) => !open);
+              setShowSearch(false);
+            }}
+            className="inline-flex min-h-16 flex-col items-center justify-center gap-0.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 shadow-sm transition hover:bg-blue-100"
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+            <span>Filtreler</span>
+          </button>
+          <SortDropdown
+            label="Cümle sıralaması"
+            options={SENTENCE_ORDER_OPTIONS}
+            value={sortSettings.mode}
+            buttonContent={(
+              <span className="flex flex-col items-center justify-center gap-1">
+                <ArrowUpDown className="h-4 w-4" aria-hidden="true" />
+                <span>Sırala</span>
+              </span>
+            )}
+            showChevron={false}
+            buttonClassName="flex min-h-16 min-w-0 w-full flex-col items-center justify-center gap-0.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 shadow-sm transition hover:bg-blue-100 focus:border-blue-400 focus:outline-none focus:ring-4 focus:ring-blue-100"
+            onChange={(mode) => setSortSettings({ mode })}
+          />
+        </div>
+        {showSearch && (
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={filters.search}
+              onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))}
+              placeholder={`${items.length} cümle içinde ara...`}
+              aria-label="Cümle listesindeki cümlelerde ara"
+              autoFocus
+              className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-12 pr-4 text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+            />
+          </div>
+        )}
+        {showFilters && (
+          <SentenceFilterBar
+            filters={filters}
+            onChange={setFilters}
+            sentenceLists={sentenceLists}
+            showListFilter={isFavorites}
+            hideSearch
+            hideFavoritesOnly={isFavorites}
+            noImageAvailable={items.some((sentence) => !sentence.image_url)}
+          />
+        )}
+      </div>
+
+      <SentenceList
+        sentences={visibleSentences}
+        emptyTitle={hasNonListFilters ? 'Bu filtrelere uyan cümle yok' : 'Bu cümle listesinde henüz cümle yok'}
+        emptyText={
+          hasNonListFilters
+            ? 'Filtreleri temizleyerek bütün cümleleri tekrar görebilirsiniz.'
+            : 'Yukarıdaki "Yeni Cümle Ekle" butonuyla ilk cümlenizi ekleyin.'
+        }
+      />
+
+      {showImport && (
+        <SentenceImportModal
+          defaultListId={selection.kind === 'list' ? selection.id : null}
+          onClose={() => setShowImport(false)}
+          onOpenSingleForm={() => {
+            setShowImport(false);
+            setShowAddForm(true);
+          }}
+        />
+      )}
+      {showExport && (
+        <SentenceBulkExportModal
+          sentences={items}
+          lists={sentenceLists}
+          initialListIds={selection.kind === 'list' ? [selection.id] : []}
+          onClose={() => setShowExport(false)}
+        />
+      )}
+      {showAddForm && (
+        <SentenceFormModal
+          sentence={null}
+          defaultListId={selection.kind === 'list' ? selection.id : null}
+          onClose={() => setShowAddForm(false)}
+        />
+      )}
+    </div>
   );
 }

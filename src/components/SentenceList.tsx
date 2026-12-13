@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckSquare, MoreHorizontal, Square } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Check, X } from 'lucide-react';
 import ConfirmModal from '@/components/ConfirmModal';
+import EmptyState from '@/components/EmptyState';
 import SentenceCard from '@/components/SentenceCard';
 import SentenceFormModal from '@/components/SentenceFormModal';
 import SentenceBulkActionsModal from '@/components/SentenceBulkActionsModal';
-import { useSentences } from '@/contexts/SentenceContext';
 import { useBackLayer } from '@/hooks/useBackLayer';
+import { useSentences } from '@/contexts/SentenceContext';
 import { describeError } from '@/lib/errors';
 import type { Sentence } from '@/lib/sentences';
 
@@ -25,6 +26,8 @@ export default function SentenceList({ sentences, emptyTitle, emptyText }: Sente
   const [deleting, setDeleting] = useState<Sentence | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
 
+  // Seçme modu açıkken sistem geri tuşu önce seçme modunu kapatır;
+  // "Seçenekler" paneli Modal olduğu için onu yine modal yığını kapatır.
   useBackLayer(isSelecting && !showBulkActions, () => {
     setSelectedIds([]);
     setIsSelecting(false);
@@ -36,14 +39,17 @@ export default function SentenceList({ sentences, emptyTitle, emptyText }: Sente
     setSelectedIds((current) => current.filter((id) => idSet.has(id)));
   }, [idSet]);
 
+  const selectedCount = selectedIds.length;
+  const allSelected = selectedCount === sentences.length && sentences.length > 0;
+
   const toggleOne = (id: string) => {
     setSelectedIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   };
 
+  // Kelime akışındaki gibi: uzun basma yalnız seçme modunu başlatır, paneli açmaz.
   const startSelection = (id: string) => {
     setIsSelecting(true);
     setSelectedIds([id]);
-    setShowBulkActions(true);
   };
 
   const clearSelection = () => {
@@ -53,46 +59,67 @@ export default function SentenceList({ sentences, emptyTitle, emptyText }: Sente
 
   const selectedSentences = sentences.filter((s) => selectedIds.includes(s.id));
 
-  return (
-    <div className="space-y-3">
-      {isSelecting && (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3">
-          <span className="text-sm font-bold text-blue-900">{selectedIds.length} cümle seçildi</span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setSelectedIds(sentences.map((s) => s.id))}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white transition hover:bg-blue-800"
-            >
-              {selectedIds.length === sentences.length ? <Square className="h-4 w-4" /> : <CheckSquare className="h-4 w-4" />}
-              Tümünü seç
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowBulkActions(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white transition hover:bg-blue-800"
-            >
-              <MoreHorizontal className="h-4 w-4" /> Seçenekler
-            </button>
-          </div>
-        </div>
-      )}
+  if (sentences.length === 0 && !isSelecting) {
+    return (
+      <>
+        <EmptyState title={emptyTitle} text={emptyText} />
+        {editing && (
+          <SentenceFormModal
+            key={editing.id}
+            sentence={editing}
+            defaultListId={editing.list_id}
+            onClose={() => setEditing(null)}
+          />
+        )}
+      </>
+    );
+  }
 
-      {sentences.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-10 text-center">
-          <p className="font-semibold text-slate-900">{emptyTitle}</p>
-          <p className="mt-1 text-sm text-slate-500">{emptyText}</p>
-        </div>
-      ) : (
-        <div className="space-y-3">
+  return (
+    <>
+      <div className="space-y-3">
+        {isSelecting && (
+          <div className="select-none rounded-xl border border-blue-100 bg-blue-50/70 p-2.5">
+            <div className="grid grid-cols-3 items-center">
+              <span aria-hidden="true" />
+              <span className="justify-self-center text-sm font-semibold text-slate-600">{selectedCount} cümle seçildi</span>
+              <button
+                type="button"
+                onClick={clearSelection}
+                aria-label="Seçme modunu kapat"
+                className="justify-self-end inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 transition hover:bg-white hover:text-slate-900"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-2 grid grid-cols-2 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedIds(allSelected ? [] : sentences.map((s) => s.id))}
+                className="justify-self-start inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
+              >
+                <Check className="h-4 w-4" /> {allSelected ? 'Seçimi kaldır' : 'Tümünü seç'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowBulkActions(true)}
+                className="justify-self-end rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
+              >
+                Seçenekler
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="grid gap-4 md:grid-cols-2">
           {sentences.map((sentence) => (
             <SentenceCard
               key={sentence.id}
               sentence={sentence}
               isExpanded={!isSelecting && expandedId === sentence.id}
               onToggle={() => setExpandedId((current) => (current === sentence.id ? null : sentence.id))}
-              onEdit={(target) => setEditing(target)}
-              onDelete={(target) => setDeleting(target)}
+              onEdit={setEditing}
+              onDelete={setDeleting}
               isSelectable={isSelecting}
               isSelected={selectedIds.includes(sentence.id)}
               onSelect={() => toggleOne(sentence.id)}
@@ -100,7 +127,7 @@ export default function SentenceList({ sentences, emptyTitle, emptyText }: Sente
             />
           ))}
         </div>
-      )}
+      </div>
 
       {editing && (
         <SentenceFormModal
@@ -146,6 +173,6 @@ export default function SentenceList({ sentences, emptyTitle, emptyText }: Sente
       {confirmError && (
         <p role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">{confirmError}</p>
       )}
-    </div>
+    </>
   );
 }

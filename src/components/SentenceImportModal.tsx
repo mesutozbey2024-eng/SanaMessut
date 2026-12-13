@@ -20,6 +20,7 @@ import { type SentenceFormValues } from '@/lib/sentences';
 interface SentenceImportModalProps {
   onClose: () => void;
   defaultListId?: string | null;
+  onOpenSingleForm?: () => void;
 }
 
 type Phase = 'pick' | 'review' | 'running' | 'done';
@@ -39,7 +40,7 @@ const STATUS_LABELS = {
 const selectClass =
   'w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
 
-export default function SentenceImportModal({ onClose, defaultListId = null }: SentenceImportModalProps) {
+export default function SentenceImportModal({ onClose, defaultListId = null, onOpenSingleForm }: SentenceImportModalProps) {
   const { sentenceLists, sentences, insertSentences, addSentenceList } = useSentences();
   const [phase, setPhase] = useState<Phase>('pick');
   const [pickError, setPickError] = useState<string | null>(null);
@@ -165,6 +166,15 @@ export default function SentenceImportModal({ onClose, defaultListId = null }: S
                 Önizle
               </button>
             </div>
+            {onOpenSingleForm && (
+              <button
+                type="button"
+                onClick={onOpenSingleForm}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm font-semibold text-blue-800 transition hover:bg-blue-100"
+              >
+                <Plus className="h-4 w-4" /> Tek cümle mi eklemek istiyorsunuz? Formu açın
+              </button>
+            )}
           </div>
 
           {pickError && (
