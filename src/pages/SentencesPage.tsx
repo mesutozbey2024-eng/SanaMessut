@@ -33,6 +33,7 @@ export default function SentencesPage() {
     sentenceLists,
     sentences,
     isLoading,
+    loadError,
     addSentenceList,
     renameSentenceList,
     deleteSentenceList,
@@ -250,10 +251,12 @@ export default function SentencesPage() {
   return (
     <div className="space-y-6">
       {isLoading && <p className="text-sm text-slate-500">Cümleler yükleniyor...</p>}
+      {!isLoading && loadError && (
+        <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">Cümleler yüklenemedi: {loadError}</p>
+      )}
       {error && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
 
-      {(sentenceLists.length > 0 || favoriteSentences.length > 0 || sentences.length > 0) && (
-        <>
+      <>
           <p className="text-sm text-slate-500">{sortHint}</p>
           <div className="grid gap-3">
             <button
@@ -430,8 +433,7 @@ export default function SentencesPage() {
               onSelect={() => setSelection({ kind: 'unlisted' })}
             />
           )}
-        </>
-      )}
+      </>
 
       {sentenceLists.length === 0 && sentences.length === 0 && !isLoading && (
         <div className="rounded-2xl border border-slate-200 bg-white px-4 py-10 text-center">
