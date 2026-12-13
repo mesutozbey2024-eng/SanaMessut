@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { BookOpen, LogOut, GraduationCap, Settings, Trash2, RotateCcw, ChevronDown, type LucideIcon } from 'lucide-react';
+import { BookOpen, LogOut, GraduationCap, Settings, Trash2, RotateCcw, ChevronDown, MessageSquareText, type LucideIcon } from 'lucide-react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import ConfirmModal from '@/components/ConfirmModal';
@@ -12,7 +12,7 @@ import { useLibrary } from '@/contexts/LibraryContext';
 import { useAutoPickVoices } from '@/hooks/useSpeechSettings';
 import { describeError } from '@/lib/errors';
 
-export type TabId = 'games' | 'categories' | 'settings';
+export type TabId = 'games' | 'categories' | 'sentences' | 'settings';
 
 interface Tab {
   id: TabId;
@@ -22,13 +22,15 @@ interface Tab {
 
 export const TABS: Tab[] = [
   { id: 'games', label: 'Oyunlar', icon: GraduationCap },
-  { id: 'categories', label: 'Kelime Listeleri', icon: BookOpen },
+  { id: 'categories', label: 'Kelimeler', icon: BookOpen },
+  { id: 'sentences', label: 'Cümleler', icon: MessageSquareText },
   { id: 'settings', label: 'Ayarlar', icon: Settings },
 ];
 
 const TAB_TITLES: Record<TabId, string> = {
   games: 'Oyunlar',
-  categories: 'Kelime Listeleri',
+  categories: 'Kelimeler',
+  sentences: 'Cümleler',
   settings: 'Ayarlar',
 };
 
@@ -206,7 +208,7 @@ export default function AppShell({ activeTab, onTabChange, children }: AppShellP
         className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur md:hidden"
         aria-label="Ana menü"
       >
-        <div className="mx-auto grid min-h-12 max-w-md grid-cols-3 px-2 pb-[calc(var(--safe-area-inset-bottom)+1px)]">
+        <div className="mx-auto grid min-h-12 max-w-md grid-cols-4 px-2 pb-[calc(var(--safe-area-inset-bottom)+1px)]">
           {TABS.map((tab) => {
             const isActive = activeTab === tab.id;
             return (

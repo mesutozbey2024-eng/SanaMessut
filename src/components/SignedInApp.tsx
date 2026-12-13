@@ -2,7 +2,9 @@ import { useCallback, useState, type ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
 import AppShell, { SettingsPage, type TabId } from '@/components/AppShell';
 import { LibraryProvider, useLibrary } from '@/contexts/LibraryContext';
+import { SentenceProvider } from '@/contexts/SentenceContext';
 import LearnPage from '@/pages/LearnPage';
+import SentencesPage from '@/pages/SentencesPage';
 import GamesPage from '@/pages/GamesPage';
 
 function SignedInContent() {
@@ -44,6 +46,7 @@ function SignedInContent() {
     <AppShell activeTab={activeTab} onTabChange={setActiveTab}>
       {activeTab === 'games' && <GamesPage />}
       {activeTab === 'categories' && <LearnPage />}
+      {activeTab === 'sentences' && <SentencesPage />}
       {activeTab === 'settings' && <SettingsPage />}
     </AppShell>
   );
@@ -60,7 +63,9 @@ function FullScreenMessage({ children }: { children: ReactNode }) {
 export default function SignedInApp() {
   return (
     <LibraryProvider>
-      <SignedInContent />
+      <SentenceProvider>
+        <SignedInContent />
+      </SentenceProvider>
     </LibraryProvider>
   );
 }

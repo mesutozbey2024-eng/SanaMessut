@@ -1,4 +1,5 @@
 import type { Category, Word } from '@/lib/vocabulary';
+import type { Sentence, SentenceList } from '@/lib/sentences';
 
 export type WordProgressPatch = Partial<
   Pick<
@@ -26,7 +27,7 @@ export interface QueuedWordPatch {
   updatedAt: string;
 }
 
-export type OfflineMutationEntity = 'category' | 'word';
+export type OfflineMutationEntity = 'category' | 'word' | 'sentence_list' | 'sentence';
 export type OfflineMutationOperation = 'insert' | 'update' | 'delete';
 
 export interface QueuedOfflineMutation {
@@ -115,4 +116,31 @@ export function enqueueOfflineMutation(userId: string, mutation: QueuedOfflineMu
     throw new Error('Çevrim dışı işlem kuyruğu dolu. Önce internet bağlantısını açıp eşitleyin.');
   }
   replaceOfflineMutations(userId, entries);
+}
+
+// --- Cümleler (kelimelerden bağımsız anlık görüntü) ---
+
+export interface SentenceSnapshot {
+  savedAt: string;
+  lists: SentenceList[];
+  sentences: Sentence[];
+}
+
+const SENTENCE_SNAPSHOT_PREFIX = 'sanamessut.sentenceSnapshot.';
+
+export function loadSentenceSnapshot(userId: string): SentenceSnapshot | null {
+  const snapshot = readJson<SentenceSnapshot>(SENTENCE_SNAPSHOT_PREFIX + userId);
+  if (!snapshot) return null;
+  if (!Array.isArray(snapshot.lists) || !Array.isArray(snapshot.sentences)) return null;
+  if (snapshot.lists.length === 0 && snapshot.sentences.length === 0) return null;
+  return snapshot;
+}
+
+export function saveSentenceSnapshot(userId: string, lists: SentenceList[], sentences: Sentence[]): void {
+  if (lists.length === 0 && sentences.length === 0) return;
+  writeJson(SENTENCE_SNAPSHOT_PREFIX + userId, {
+    savedAt: new Date().toISOString(),
+    lists,
+    sentences,
+  });
 }

@@ -2,7 +2,6 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import {
-  findDuplicateSentenceLists,
   normalizeFinnishSentence,
   type Sentence,
   type SentenceFormValues,
@@ -12,22 +11,26 @@ import {
   type SentenceProgressPatch,
   type SentenceQuizGameId,
 } from '@/lib/sentences';
+import { getSentenceGameCompletionPatch, getSentenceQuizPatch } from '@/lib/sentences';
 import {
   enqueueOfflineMutation,
   loadOfflineMutations,
-  loadSnapshot,
+  loadSentenceSnapshot,
   replaceOfflineMutations,
-  saveSnapshot,
+  saveSentenceSnapshot,
   type OfflineMutationOperation,
   type QueuedOfflineMutation,
 } from '@/lib/offlineStore';
-import { isConnectionError } from '@/lib/errors';
-import { sortListsByMode, type SentenceListSort } from '@/lib/sentenceSort';
+import { orderSentenceLists, type SentenceListSortMode } from '@/lib/sentenceSort';
+
+function isConnectionError(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  return error instanceof TypeError || (error instanceof Error && /fetch|network|offline|timeout/i.test(error.message));
+}
 
 interface SentenceContextValue {
   sentenceLists: SentenceList[];
   sentences: Sentence[];
-  allSentences: Sentence[];
   deletedSentences: Sentence[];
   isLoading: boolean;
   loadError: string | null;
@@ -45,7 +48,10 @@ interface SentenceContextValue {
   toggleSentenceFavorite: (id: string, isFavorite: boolean) => Promise<void>;
   recordSentenceAnswers: (gameId: SentenceQuizGameId, answers: { sentenceId: string; correct: boolean }[]) => Promise<void>;
   recordSentenceGameCompletion: (gameId: SentenceGameId, sentenceIds: string[]) => Promise<void>;
-  insertSentences: (rows: SentenceFormValues[], onProgress: (done: number) => void) => Promise<{ inserted: number; errorMessage: string | null }>;
+  insertSentences: (
+    rows: SentenceFormValues[],
+    onProgress: (done: number) => void,
+  ) => Promise<{ inserted: number; errorMessage: string | null }>;
 }
 
 const SentenceContext = createContext<SentenceContextValue | null>(null);
@@ -61,6 +67,10 @@ function sentenceTablePayload(values: SentenceFormValues) {
     image_source: values.image_source,
     image_credit: values.image_credit,
   };
+}
+
+function queueKey(userId: string): string {
+  return `${userId}:sentences`;
 }
 
 export function SentenceProvider({ children }: { children: ReactNode }) {
@@ -83,24 +93,30 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
     setSentenceLists(next);
   }, []);
 
-  const persistLocal = useCallback((nextLists: SentenceList[], nextSentences: Sentence[]) => {
-    if (!userId) return;
-    saveSnapshot(`${userId}.sentences`, nextLists, nextSentences);
-  }, [userId]);
+  const persistLocal = useCallback(
+    (nextLists: SentenceList[], nextSentences: Sentence[]) => {
+      if (!userId) return;
+      saveSentenceSnapshot(userId, nextLists, nextSentences);
+    },
+    [userId],
+  );
 
-  const queueMutation = useCallback((entity: 'sentence_list' | 'sentence', operation: OfflineMutationOperation, recordId: string, payload: Record<string, unknown>) => {
-    if (!userId) return;
-    enqueueOfflineMutation(userId, {
-      mutationId: `${crypto.randomUUID()}`,
-      entity,
-      operation,
-      recordId,
-      payload,
-      updatedAt: new Date().toISOString(),
-    });
-  }, [userId]);
+  const queueMutation = useCallback(
+    (entity: 'sentence_list' | 'sentence', operation: OfflineMutationOperation, recordId: string, payload: Record<string, unknown>) => {
+      if (!userId) return;
+      enqueueOfflineMutation(queueKey(userId), {
+        mutationId: crypto.randomUUID(),
+        entity,
+        operation,
+        recordId,
+        payload,
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    [userId],
+  );
 
-  const fetchAll = useCallback(async <T extends { id: string; created_at: string }>(table: 'sentence_lists' | 'sentences'): Promise<T[]> => {
+  const fetchAll = useCallback(async <T extends { id: string }>(table: 'sentence_lists' | 'sentences'): Promise<T[]> => {
     const pageSize = 1000;
     let from = 0;
     const rows: T[] = [];
@@ -115,92 +131,68 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
     return rows;
   }, []);
 
+  const applyQueuedLocally = useCallback(
+    (lists: SentenceList[], rows: Sentence[]): { lists: SentenceList[]; sentences: Sentence[] } => {
+      if (!userId) return { lists, sentences: rows };
+      const queued = loadOfflineMutations(queueKey(userId));
+      if (queued.length === 0) return { lists, sentences: rows };
+      const nextLists = [...lists];
+      const nextRows = [...rows];
+      for (const mutation of queued) {
+        if (mutation.entity === 'sentence_list') {
+          const index = nextLists.findIndex((l) => l.id === mutation.recordId);
+          if (mutation.operation === 'insert') {
+            if (index < 0) {
+              nextLists.push({
+                id: mutation.recordId,
+                name: (mutation.payload.name as string) ?? 'Liste',
+                position: (mutation.payload.position as number) ?? nextLists.length + 1,
+                created_at: (mutation.payload.created_at as string) ?? new Date().toISOString(),
+              });
+            }
+          } else if (mutation.operation === 'update') {
+            if (index >= 0) nextLists[index] = { ...nextLists[index], ...(mutation.payload as Partial<SentenceList>) };
+          } else if (index >= 0) nextLists.splice(index, 1);
+        } else {
+          const index = nextRows.findIndex((s) => s.id === mutation.recordId);
+          if (mutation.operation === 'insert') {
+            if (index < 0) {
+              nextRows.push(mutation.payload as unknown as Sentence);
+            }
+          } else if (mutation.operation === 'update') {
+            if (index >= 0) nextRows[index] = { ...nextRows[index], ...(mutation.payload as Partial<Sentence>) };
+          } else if (index >= 0) nextRows.splice(index, 1);
+        }
+      }
+      return { lists: nextLists, sentences: nextRows };
+    },
+    [userId],
+  );
+
   const reloadSentences = useCallback(async () => {
     if (!userId) return;
     try {
-      const [lists, rows] = await Promise.all([
-        fetchAll<SentenceList>('sentence_lists'),
-        fetchAll<Sentence>('sentences'),
-      ]);
-      const queued = loadOfflineMutations(`${userId}.sentences`);
-      const listRows = [...lists];
-      const sentenceRows = [...rows];
-      for (const mutation of queued) {
-        if (mutation.entity === 'sentence_list') {
-          if (mutation.operation === 'insert') {
-            if (!listRows.some((l) => l.id === mutation.recordId)) listRows.push(mutation.payload as unknown as SentenceList);
-          } else if (mutation.operation === 'update') {
-            const index = listRows.findIndex((l) => l.id === mutation.recordId);
-            if (index >= 0) listRows[index] = { ...listRows[index], ...(mutation.payload as Partial<SentenceList>) };
-          } else {
-            const index = listRows.findIndex((l) => l.id === mutation.recordId);
-            if (index >= 0) listRows.splice(index, 1);
-          }
-        } else {
-          if (mutation.operation === 'insert') {
-            if (!sentenceRows.some((s) => s.id === mutation.recordId)) sentenceRows.push(mutation.payload as unknown as Sentence);
-          } else if (mutation.operation === 'update') {
-            const index = sentenceRows.findIndex((s) => s.id === mutation.recordId);
-            if (index >= 0) sentenceRows[index] = { ...sentenceRows[index], ...(mutation.payload as Partial<Sentence>) };
-          } else {
-            const index = sentenceRows.findIndex((s) => s.id === mutation.recordId);
-            if (index >= 0) sentenceRows.splice(index, 1);
-          }
-        }
-      }
-      setListsState(sortListsByMode(listRows, 'default'));
-      setSentencesState(sentenceRows);
-      persistLocal(listRows, sentenceRows);
+      const [lists, rows] = await Promise.all([fetchAll<SentenceList>('sentence_lists'), fetchAll<Sentence>('sentences')]);
+      const merged = applyQueuedLocally(lists, rows);
+      setListsState(orderSentenceLists(merged.lists, 'manual'));
+      setSentencesState(merged.sentences);
+      persistLocal(merged.lists, merged.sentences);
       setLoadError(null);
     } catch (error) {
-      const snapshot = loadSnapshot(`${userId}.sentences`);
+      const snapshot = loadSentenceSnapshot(userId);
       if (snapshot) {
-        setListsState(sortListsByMode(snapshot.lists, 'default'));
+        setListsState(orderSentenceLists(snapshot.lists, 'manual'));
         setSentencesState(snapshot.sentences);
         setLoadError(null);
       } else {
-        setLoadError(error instanceof Error ? error.message : 'Veriler yüklenemedi.');
+        setLoadError(error instanceof Error ? error.message : 'Cümleler yüklenemedi.');
       }
     }
-  }, [fetchAll, persistLocal, setListsState, setSentencesState, userId]);
-
-  // İlk yükleme + çevrimiçi senkron
-  useEffect(() => {
-    if (!userId) {
-      setListsState([]);
-      setSentencesState([]);
-      setIsLoading(false);
-      return;
-    }
-    const snapshot = loadSnapshot(`${userId}.sentences`);
-    if (snapshot) {
-      setListsState(sortListsByMode(snapshot.lists, 'default'));
-      setSentencesState(snapshot.sentences);
-      setIsLoading(false);
-    }
-    void (async () => {
-      try {
-        const [lists, rows] = await Promise.all([
-          fetchAll<SentenceList>('sentence_lists'),
-          fetchAll<Sentence>('sentences'),
-        ]);
-        setListsState(sortListsByMode(lists, 'default'));
-        setSentencesState(rows);
-        persistLocal(lists, rows);
-        setLoadError(null);
-        await syncOfflineMutations();
-      } catch {
-        if (!snapshot) setLoadError('Çevrimdışı: cümle verileri cihazdan yüklenemiyor.');
-      } finally {
-        if (!snapshot) setIsLoading(false);
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId]);
+  }, [applyQueuedLocally, fetchAll, persistLocal, setListsState, setSentencesState, userId]);
 
   const syncOfflineMutations = useCallback(async () => {
     if (!userId) return;
-    const key = `${userId}.sentences`;
+    const key = queueKey(userId);
     const queued = loadOfflineMutations(key);
     if (queued.length === 0) return;
     const remaining: QueuedOfflineMutation[] = [];
@@ -213,9 +205,12 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
         } else if (mutation.operation === 'update') {
           const { data, error } = await supabase.from(table).select('updated_at').eq('id', mutation.recordId).maybeSingle();
           if (error) throw error;
-          const remoteUpdatedAt = data?.updated_at as string | undefined;
+          const remoteUpdatedAt = (data as { updated_at?: string } | null)?.updated_at;
           if (remoteUpdatedAt && remoteUpdatedAt > mutation.updatedAt) continue;
-          const { error: updateError } = await supabase.from(table).update({ ...mutation.payload, updated_at: mutation.updatedAt }).eq('id', mutation.recordId);
+          const { error: updateError } = await supabase
+            .from(table)
+            .update({ ...mutation.payload, updated_at: mutation.updatedAt })
+            .eq('id', mutation.recordId);
           if (updateError) throw updateError;
         } else {
           const { error } = await supabase.from(table).delete().eq('id', mutation.recordId);
@@ -230,292 +225,188 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
   }, [reloadSentences, userId]);
 
   useEffect(() => {
+    if (!userId) {
+      setListsState([]);
+      setSentencesState([]);
+      setIsLoading(false);
+      return;
+    }
+    const snapshot = loadSentenceSnapshot(userId);
+    if (snapshot) {
+      setListsState(orderSentenceLists(snapshot.lists, 'manual'));
+      setSentencesState(snapshot.sentences);
+      setIsLoading(false);
+    }
+    void (async () => {
+      try {
+        const [lists, rows] = await Promise.all([fetchAll<SentenceList>('sentence_lists'), fetchAll<Sentence>('sentences')]);
+        const merged = applyQueuedLocally(lists, rows);
+        setListsState(orderSentenceLists(merged.lists, 'manual'));
+        setSentencesState(merged.sentences);
+        persistLocal(merged.lists, merged.sentences);
+        setLoadError(null);
+        await syncOfflineMutations();
+      } catch {
+        if (!snapshot) setLoadError('Çevrimdışı: cümle verileri yüklenemedi.');
+      } finally {
+        if (!snapshot) setIsLoading(false);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
+  useEffect(() => {
     if (!userId) return;
     const handleOnline = () => void syncOfflineMutations();
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
   }, [syncOfflineMutations, userId]);
 
-  const nextListPosition = useCallback((lists: SentenceList[]): number => {
-    return lists.reduce((max, list) => Math.max(max, list.position), 0) + 1;
-  }, []);
-
-  const addSentenceList = useCallback(async (name: string): Promise<SentenceList | null> => {
-    const trimmed = name.trim();
-    if (trimmed === '') return null;
-    const record: SentenceList = {
-      id: crypto.randomUUID(),
-      name: trimmed,
-      position: nextListPosition(listsRef.current),
-      created_at: new Date().toISOString(),
-    };
-    try {
-      const { error } = await supabase.from('sentence_lists').insert({ id: record.id, name: record.name, position: record.position });
-      if (error) throw error;
-      const next = [...listsRef.current, record];
-      setListsState(next);
-      persistLocal(next, sentencesRef.current);
-      return record;
-    } catch (error) {
-      if (isConnectionError(error)) {
-        queueMutation('sentence_list', 'insert', record.id, { name: record.name, position: record.position, created_at: record.created_at });
-        const next = [...listsRef.current, record];
+  const addSentenceList = useCallback(
+    async (name: string): Promise<SentenceList | null> => {
+      const trimmed = name.trim();
+      if (trimmed === '') return null;
+      const record: SentenceList = {
+        id: crypto.randomUUID(),
+        name: trimmed,
+        position: listsRef.current.reduce((max, list) => Math.max(max, list.position), 0) + 1,
+        created_at: new Date().toISOString(),
+      };
+      const commit = (next: SentenceList[]) => {
         setListsState(next);
         persistLocal(next, sentencesRef.current);
-        return record;
-      }
-      return null;
-    }
-  }, [nextListPosition, persistLocal, queueMutation, setListsState]);
-
-  const renameSentenceList = useCallback(async (id: string, name: string) => {
-    const trimmed = name.trim();
-    if (trimmed === '') return;
-    const current = listsRef.current.find((l) => l.id === id);
-    if (!current || current.name === trimmed) return;
-    const next = listsRef.current.map((l) => (l.id === id ? { ...l, name: trimmed } : l));
-    setListsState(next);
-    persistLocal(next, sentencesRef.current);
-    try {
-      const { error } = await supabase.from('sentence_lists').update({ name: trimmed }).eq('id', id);
-      if (error) throw error;
-    } catch (error) {
-      if (isConnectionError(error)) {
-        queueMutation('sentence_list', 'update', id, { name: trimmed });
-      }
-    }
-  }, [persistLocal, queueMutation, setListsState]);
-
-  const deleteSentenceList = useCallback(async (id: string) => {
-    const next = listsRef.current.filter((l) => l.id !== id);
-    setListsState(next);
-    // Cümleler listesiz kalır; silinmez.
-    const sentencesNext = sentencesRef.current.map((s) => (s.list_id === id ? { ...s, list_id: null } : s));
-    setSentencesState(sentencesNext);
-    persistLocal(next, sentencesNext);
-    try {
-      const { error } = await supabase.from('sentence_lists').delete().eq('id', id);
-      if (error) throw error;
-      await supabase.from('sentences').update({ list_id: null }).eq('list_id', id);
-    } catch (error) {
-      if (isConnectionError(error)) {
-        queueMutation('sentence_list', 'delete', id, {});
-      }
-    }
-  }, [persistLocal, queueMutation, setSentencesState, setListsState]);
-
-  const reorderSentenceLists = useCallback(async (orderedIds: string[]) => {
-    const positionById = new Map(orderedIds.map((id, index) => [id, index + 1]));
-    const next = listsRef.current
-      .map((l) => ({ ...l, position: positionById.get(l.id) ?? l.position }))
-      .sort((a, b) => a.position - b.position);
-    setListsState(next);
-    persistLocal(next, sentencesRef.current);
-    try {
-      const { error } = await supabase.from('sentence_lists').upsert(
-        orderedIds.map((id, index) => ({ id, position: index + 1 })),
-      );
-      if (error) throw error;
-    } catch (error) {
-      if (isConnectionError(error)) {
-        for (const list of next) queueMutation('sentence_list', 'update', list.id, { position: list.position });
-      }
-    }
-  }, [persistLocal, queueMutation, setListsState]);
-
-  const patchSentence = useCallback((id: string, patch: Partial<Sentence>) => {
-    const current = sentencesRef.current.find((s) => s.id === id);
-    if (!current) return null;
-    const updated: Sentence = { ...current, ...patch, updated_at: new Date().toISOString() };
-    const next = sentencesRef.current.map((s) => (s.id === id ? updated : s));
-    setSentencesState(next);
-    persistLocal(listsRef.current, next);
-    return updated;
-  }, [persistLocal, setSentencesState]);
-
-  const saveSentence = useCallback(async (values: SentenceFormValues, sentenceId: string | null): Promise<Sentence> => {
-    const nowIso = new Date().toISOString();
-    if (sentenceId) {
-      const existing = sentencesRef.current.find((s) => s.id === sentenceId);
-      if (!existing) throw new Error('Cümle bulunamadı.');
-      const updated = patchSentence(sentenceId, sentenceTablePayload(values));
+      };
       try {
-        const { error } = await supabase.from('sentences').update({ ...sentenceTablePayload(values), updated_at: nowIso }).eq('id', sentenceId);
+        const { error } = await supabase.from('sentence_lists').insert({ id: record.id, name: record.name, position: record.position });
         if (error) throw error;
-        return updated!;
+        commit([...listsRef.current, record]);
+        return record;
       } catch (error) {
         if (isConnectionError(error)) {
-          queueMutation('sentence', 'update', sentenceId, { ...sentenceTablePayload(values), updated_at: nowIso });
-          return updated!;
+          queueMutation('sentence_list', 'insert', record.id, {
+            name: record.name,
+            position: record.position,
+            created_at: record.created_at,
+          });
+          commit([...listsRef.current, record]);
+          return record;
         }
-        throw error;
+        return null;
       }
-    }
-    const record: Sentence = {
-      id: crypto.randomUUID(),
-      ...sentenceTablePayload(values),
-      is_favorite: false,
-      learning_status: 'not_studied',
-      learning_status_manual: false,
-      completed_game_types: [],
-      game_progress: {},
-      correct_count: 0,
-      wrong_count: 0,
-      review_count: 0,
-      learned_at: null,
-      last_studied_at: null,
-      deleted_at: null,
-      created_at: nowIso,
-      updated_at: nowIso,
-    };
-    try {
-      const { error } = await supabase.from('sentences').insert({ ...sentenceTablePayload(values), id: record.id });
-      if (error) throw error;
-      const next = [...sentencesRef.current, record];
-      setSentencesState(next);
-      persistLocal(listsRef.current, next);
-      return record;
-    } catch (error) {
-      if (isConnectionError(error)) {
-        queueMutation('sentence', 'insert', record.id, { ...sentenceTablePayload(values), created_at: nowIso });
-        const next = [...sentencesRef.current, record];
-        setSentencesState(next);
-        persistLocal(listsRef.current, next);
-        return record;
-      }
-      throw error;
-    }
-  }, [patchSentence, persistLocal, queueMutation, setSentencesState]);
+    },
+    [persistLocal, queueMutation, setListsState],
+  );
 
-  const deleteSentence = useCallback(async (id: string) => {
-    const nowIso = new Date().toISOString();
-    patchSentence(id, { deleted_at: nowIso });
-    try {
-      const { error } = await supabase.from('sentences').update({ deleted_at: nowIso, updated_at: nowIso }).eq('id', id);
-      if (error) throw error;
-    } catch (error) {
-      if (isConnectionError(error)) {
-        queueMutation('sentence', 'update', id, { deleted_at: nowIso, updated_at: nowIso });
-      }
-    }
-  }, [patchSentence, queueMutation]);
-
-  const restoreSentence = useCallback(async (id: string) => {
-    patchSentence(id, { deleted_at: null });
-    const nowIso = new Date().toISOString();
-    try {
-      const { error } = await supabase.from('sentences').update({ deleted_at: null, updated_at: nowIso }).eq('id', id);
-      if (error) throw error;
-    } catch (error) {
-      if (isConnectionError(error)) {
-        queueMutation('sentence', 'update', id, { deleted_at: null, updated_at: nowIso });
-      }
-    }
-  }, [patchSentence, queueMutation]);
-
-  const permanentlyDeleteSentence = useCallback(async (id: string) => {
-    const next = sentencesRef.current.filter((s) => s.id !== id);
-    setSentencesState(next);
-    persistLocal(listsRef.current, next);
-    try {
-      const { error } = await supabase.from('sentences').delete().eq('id', id);
-      if (error) throw error;
-    } catch (error) {
-      if (isConnectionError(error)) {
-        queueMutation('sentence', 'delete', id, {});
-      }
-    }
-  }, [persistLocal, queueMutation, setSentencesState]);
-
-  const permanentlyDeleteSentences = useCallback(async (ids: string[]) => {
-    const idSet = new Set(ids);
-    const next = sentencesRef.current.filter((s) => !idSet.has(s.id));
-    setSentencesState(next);
-    persistLocal(listsRef.current, next);
-    for (const id of ids) {
+  const renameSentenceList = useCallback(
+    async (id: string, name: string) => {
+      const trimmed = name.trim();
+      if (trimmed === '') return;
+      const current = listsRef.current.find((l) => l.id === id);
+      if (!current || current.name === trimmed) return;
+      const next = listsRef.current.map((l) => (l.id === id ? { ...l, name: trimmed } : l));
+      setListsState(next);
+      persistLocal(next, sentencesRef.current);
       try {
-        const { error } = await supabase.from('sentences').delete().eq('id', id);
+        const { error } = await supabase.from('sentence_lists').update({ name: trimmed }).eq('id', id);
         if (error) throw error;
       } catch (error) {
-        if (isConnectionError(error)) queueMutation('sentence', 'delete', id, {});
+        if (isConnectionError(error)) queueMutation('sentence_list', 'update', id, { name: trimmed });
       }
-    }
-  }, [persistLocal, queueMutation, setSentencesState]);
+    },
+    [persistLocal, queueMutation, setListsState],
+  );
 
-  const applyProgressPatch = useCallback(async (id: string, patch: SentenceProgressPatch) => {
-    const updated = patchSentence(id, patch);
-    try {
-      const { error } = await supabase.from('sentences').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id);
-      if (error) throw error;
-    } catch (error) {
-      if (!isConnectionError(error) || !updated) return;
-      // Çevrimdışıysa ilerleme kuyruğa alınır (mutation olarak).
-      queueMutation('sentence', 'update', id, { ...patch, updated_at: new Date().toISOString() });
-    }
-  }, [patchSentence, queueMutation]);
-
-  const recordSentenceAnswers = useCallback(async (gameId: SentenceQuizGameId, answers: { sentenceId: string; correct: boolean }[]) => {
-    const nowIso = new Date().toISOString();
-    for (const answer of answers) {
-      const sentence = sentencesRef.current.find((s) => s.id === answer.sentenceId);
-      if (!sentence) continue;
-      const { getSentenceQuizPatch } = await import('@/lib/sentences');
-      const patch = getSentenceQuizPatch(sentence, gameId, answer.correct, nowIso);
-      await applyProgressPatch(answer.sentenceId, patch);
-    }
-  }, [applyProgressPatch]);
-
-  const recordSentenceGameCompletion = useCallback(async (gameId: SentenceGameId, sentenceIds: string[]) => {
-    const nowIso = new Date().toISOString();
-    const { getSentenceGameCompletionPatch } = await import('@/lib/sentences');
-    for (const sentenceId of sentenceIds) {
-      const sentence = sentencesRef.current.find((s) => s.id === sentenceId);
-      if (!sentence) continue;
-      const patch = getSentenceGameCompletionPatch(sentence, gameId, nowIso);
-      await applyProgressPatch(sentenceId, patch);
-    }
-  }, [applyProgressPatch]);
-
-  const updateSentenceStatus = useCallback(async (id: string, status: SentenceLearningStatus) => {
-    patchSentence(id, { learning_status: status, learning_status_manual: true });
-    try {
-      const { error } = await supabase.from('sentences').update({ learning_status: status, learning_status_manual: true, updated_at: new Date().toISOString() }).eq('id', id);
-      if (error) throw error;
-    } catch (error) {
-      if (isConnectionError(error)) {
-        queueMutation('sentence', 'update', id, { learning_status: status, learning_status_manual: true, updated_at: new Date().toISOString() });
+  const deleteSentenceList = useCallback(
+    async (id: string) => {
+      const nowIso = new Date().toISOString();
+      const next = listsRef.current.filter((l) => l.id !== id);
+      setListsState(next);
+      const sentencesNext = sentencesRef.current.map((s) => (s.list_id === id ? { ...s, list_id: null, updated_at: nowIso } : s));
+      setSentencesState(sentencesNext);
+      persistLocal(next, sentencesNext);
+      try {
+        const { error } = await supabase.from('sentences').update({ list_id: null, updated_at: nowIso }).eq('list_id', id);
+        if (error) throw error;
+        const { error: deleteError } = await supabase.from('sentence_lists').delete().eq('id', id);
+        if (deleteError) throw deleteError;
+      } catch (error) {
+        if (isConnectionError(error)) {
+          for (const sentence of sentencesNext) {
+            if (sentence.list_id === null && sentence.updated_at === nowIso) {
+              queueMutation('sentence', 'update', sentence.id, { list_id: null, updated_at: nowIso });
+            }
+          }
+          queueMutation('sentence_list', 'delete', id, {});
+        }
       }
-    }
-  }, [patchSentence, queueMutation]);
+    },
+    [persistLocal, queueMutation, setListsState, setSentencesState],
+  );
 
-  const toggleSentenceFavorite = useCallback(async (id: string, isFavorite: boolean) => {
-    patchSentence(id, { is_favorite: isFavorite });
-    try {
-      const { error } = await supabase.from('sentences').update({ is_favorite: isFavorite, updated_at: new Date().toISOString() }).eq('id', id);
-      if (error) throw error;
-    } catch (error) {
-      if (isConnectionError(error)) {
-        queueMutation('sentence', 'update', id, { is_favorite: isFavorite, updated_at: new Date().toISOString() });
+  const reorderSentenceLists = useCallback(
+    async (orderedIds: string[]) => {
+      const positionById = new Map(orderedIds.map((id, index) => [id, index + 1]));
+      const next = listsRef.current
+        .map((l) => ({ ...l, position: positionById.get(l.id) ?? l.position }))
+        .sort((a, b) => a.position - b.position);
+      setListsState(next);
+      persistLocal(next, sentencesRef.current);
+      try {
+        const { error } = await supabase
+          .from('sentence_lists')
+          .upsert(orderedIds.map((id, index) => ({ id, position: index + 1 })));
+        if (error) throw error;
+      } catch (error) {
+        if (isConnectionError(error)) {
+          for (const list of next) queueMutation('sentence_list', 'update', list.id, { position: list.position });
+        }
       }
-    }
-  }, [patchSentence, queueMutation]);
+    },
+    [persistLocal, queueMutation, setListsState],
+  );
 
-  const insertSentences = useCallback(async (rows: SentenceFormValues[], onProgress: (done: number) => void) => {
-    const nowIso = new Date().toISOString();
-    const existing = new Set(sentencesRef.current.filter((s) => s.deleted_at === null).map((s) => normalizeFinnishSentence(s.finnish)));
-    const toInsert = rows.filter((row) => !existing.has(normalizeFinnishSentence(row.finnish)));
-    let inserted = 0;
-    let errorMessage: string | null = null;
-    const batchSize = 50;
-    const localAdded: Sentence[] = [];
-    for (let i = 0; i < toInsert.length; i += batchSize) {
-      const batch = toInsert.slice(i, i + batchSize).map((values) => ({
+  const patchSentence = useCallback(
+    (id: string, patch: Partial<Sentence>): Sentence | null => {
+      const current = sentencesRef.current.find((s) => s.id === id);
+      if (!current) return null;
+      const updated: Sentence = { ...current, ...patch, updated_at: new Date().toISOString() };
+      const next = sentencesRef.current.map((s) => (s.id === id ? updated : s));
+      setSentencesState(next);
+      persistLocal(listsRef.current, next);
+      return updated;
+    },
+    [persistLocal, setSentencesState],
+  );
+
+  const updateSentenceRow = useCallback(
+    async (id: string, patch: Partial<Sentence>) => {
+      const updated = patchSentence(id, patch);
+      const payload = { ...patch, updated_at: new Date().toISOString() };
+      try {
+        const { error } = await supabase.from('sentences').update(payload).eq('id', id);
+        if (error) throw error;
+      } catch (error) {
+        if (isConnectionError(error)) queueMutation('sentence', 'update', id, payload);
+      }
+      return updated;
+    },
+    [patchSentence, queueMutation],
+  );
+
+  const saveSentence = useCallback(
+    async (values: SentenceFormValues, sentenceId: string | null): Promise<Sentence> => {
+      const nowIso = new Date().toISOString();
+      if (sentenceId) {
+        const updated = await updateSentenceRow(sentenceId, sentenceTablePayload(values));
+        if (!updated) throw new Error('Cümle bulunamadı.');
+        return updated;
+      }      const record: Sentence = {
         id: crypto.randomUUID(),
         ...sentenceTablePayload(values),
         is_favorite: false,
-        learning_status: 'not_studied' as const,
+        learning_status: 'not_studied',
         learning_status_manual: false,
-        completed_game_types: [] as string[],
+        completed_game_types: [],
         game_progress: {},
         correct_count: 0,
         wrong_count: 0,
@@ -525,72 +416,187 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
         deleted_at: null,
         created_at: nowIso,
         updated_at: nowIso,
-      }));
+      };
       try {
-        const payload = batch.map(({ id, created_at, updated_at, ...rest }) => ({ ...rest, id }));
-        const { error } = await supabase.from('sentences').insert(payload);
+        const { error } = await supabase.from('sentences').insert({ ...sentenceTablePayload(values), id: record.id });
         if (error) throw error;
-        localAdded.push(...batch);
-        inserted += batch.length;
-        onProgress(inserted);
+        const next = [...sentencesRef.current, record];
+        setSentencesState(next);
+        persistLocal(listsRef.current, next);
+        return record;
       } catch (error) {
         if (isConnectionError(error)) {
-          for (const record of batch) {
-            queueMutation('sentence', 'insert', record.id, {
-              finnish: record.finnish, turkish: record.turkish, list_id: record.list_id,
-              grammar_note: record.grammar_note, focus_expression: record.focus_expression,
-              image_url: record.image_url, image_source: record.image_source, image_credit: record.image_credit,
-              created_at: record.created_at,
-            });
-          }
+          queueMutation('sentence', 'insert', record.id, {
+            ...sentenceTablePayload(values),
+            created_at: nowIso,
+            updated_at: nowIso,
+          });
+          const next = [...sentencesRef.current, record];
+          setSentencesState(next);
+          persistLocal(listsRef.current, next);
+          return record;
+        }
+        throw error;
+      }
+    },
+    [persistLocal, queueMutation, setSentencesState, updateSentenceRow],
+  );
+
+  const deleteSentence = useCallback((id: string) => updateSentenceRow(id, { deleted_at: new Date().toISOString() }).then(() => undefined), [updateSentenceRow]);
+
+  const restoreSentence = useCallback((id: string) => updateSentenceRow(id, { deleted_at: null }).then(() => undefined), [updateSentenceRow]);
+
+  const permanentlyDeleteSentences = useCallback(
+    async (ids: string[]) => {
+      const idSet = new Set(ids);
+      const next = sentencesRef.current.filter((s) => !idSet.has(s.id));
+      setSentencesState(next);
+      persistLocal(listsRef.current, next);
+      for (const id of ids) {
+        try {
+          const { error } = await supabase.from('sentences').delete().eq('id', id);
+          if (error) throw error;
+        } catch (error) {
+          if (isConnectionError(error)) queueMutation('sentence', 'delete', id, {});
+        }
+      }
+    },
+    [persistLocal, queueMutation, setSentencesState],
+  );
+
+  const permanentlyDeleteSentence = useCallback((id: string) => permanentlyDeleteSentences([id]), [permanentlyDeleteSentences]);
+
+  const applyProgressPatch = useCallback(
+    (id: string, patch: SentenceProgressPatch) => updateSentenceRow(id, patch).then(() => undefined),
+    [updateSentenceRow],
+  );
+
+  const recordSentenceAnswers = useCallback(
+    async (gameId: SentenceQuizGameId, answers: { sentenceId: string; correct: boolean }[]) => {
+      const nowIso = new Date().toISOString();
+      for (const answer of answers) {
+        const sentence = sentencesRef.current.find((s) => s.id === answer.sentenceId);
+        if (!sentence) continue;
+        await applyProgressPatch(answer.sentenceId, getSentenceQuizPatch(sentence, gameId, answer.correct, nowIso));
+      }
+    },
+    [applyProgressPatch],
+  );
+
+  const recordSentenceGameCompletion = useCallback(
+    async (gameId: SentenceGameId, sentenceIds: string[]) => {
+      const nowIso = new Date().toISOString();
+      for (const sentenceId of sentenceIds) {
+        const sentence = sentencesRef.current.find((s) => s.id === sentenceId);
+        if (!sentence) continue;
+        await applyProgressPatch(sentenceId, getSentenceGameCompletionPatch(sentence, gameId, nowIso));
+      }
+    },
+    [applyProgressPatch],
+  );
+
+  const updateSentenceStatus = useCallback(
+    (id: string, status: SentenceLearningStatus) => updateSentenceRow(id, { learning_status: status, learning_status_manual: true }).then(() => undefined),
+    [updateSentenceRow],
+  );
+
+  const toggleSentenceFavorite = useCallback(
+    (id: string, isFavorite: boolean) => updateSentenceRow(id, { is_favorite: isFavorite }).then(() => undefined),
+    [updateSentenceRow],
+  );
+
+  const insertSentences = useCallback(
+    async (rows: SentenceFormValues[], onProgress: (done: number) => void) => {
+      const nowIso = new Date().toISOString();
+      const existing = new Set(sentencesRef.current.filter((s) => s.deleted_at === null).map((s) => normalizeFinnishSentence(s.finnish)));
+      const toInsert = rows.filter((row) => !existing.has(normalizeFinnishSentence(row.finnish)));
+      let inserted = 0;
+      let errorMessage: string | null = null;
+      const batchSize = 50;
+      const localAdded: Sentence[] = [];
+      for (let i = 0; i < toInsert.length; i += batchSize) {
+        const batch: Sentence[] = toInsert.slice(i, i + batchSize).map((values) => ({
+          id: crypto.randomUUID(),
+          ...sentenceTablePayload(values),
+          is_favorite: false,
+          learning_status: 'not_studied' as const,
+          learning_status_manual: false,
+          completed_game_types: [],
+          game_progress: {},
+          correct_count: 0,
+          wrong_count: 0,
+          review_count: 0,
+          learned_at: null,
+          last_studied_at: null,
+          deleted_at: null,
+          created_at: nowIso,
+          updated_at: nowIso,
+        }));
+        try {
+          const { error } = await supabase.from('sentences').insert(
+            batch.map(({ id, ...rest }) => ({ ...rest, id })),
+          );
+          if (error) throw error;
           localAdded.push(...batch);
           inserted += batch.length;
           onProgress(inserted);
-        } else {
-          errorMessage = error instanceof Error ? error.message : 'Bilinmeyen hata';
-          break;
+        } catch (error) {
+          if (isConnectionError(error)) {
+            for (const record of batch) {
+              queueMutation('sentence', 'insert', record.id, { ...sentenceTablePayload(record), created_at: nowIso, updated_at: nowIso });
+            }
+            localAdded.push(...batch);
+            inserted += batch.length;
+            onProgress(inserted);
+          } else {
+            errorMessage = error instanceof Error ? error.message : 'Bilinmeyen hata';
+            break;
+          }
         }
       }
-    }
-    if (localAdded.length > 0) {
-      const next = [...sentencesRef.current, ...localAdded];
-      setSentencesState(next);
-      persistLocal(listsRef.current, next);
-    }
-    return { inserted, errorMessage };
-  }, [persistLocal, queueMutation, setSentencesState]);
+      if (localAdded.length > 0) {
+        const next = [...sentencesRef.current, ...localAdded];
+        setSentencesState(next);
+        persistLocal(listsRef.current, next);
+      }
+      return { inserted, errorMessage };
+    },
+    [persistLocal, queueMutation, setSentencesState],
+  );
 
   const sentences = useMemo(() => allSentences.filter((s) => s.deleted_at === null), [allSentences]);
   const deletedSentences = useMemo(() => allSentences.filter((s) => s.deleted_at !== null), [allSentences]);
 
-  const value = useMemo<SentenceContextValue>(() => ({
-    sentenceLists,
-    sentences,
-    allSentences,
-    deletedSentences,
-    isLoading,
-    loadError,
-    reloadSentences,
-    addSentenceList,
-    renameSentenceList,
-    deleteSentenceList,
-    reorderSentenceLists,
-    saveSentence,
-    deleteSentence,
-    restoreSentence,
-    permanentlyDeleteSentence,
-    permanentlyDeleteSentences,
-    updateSentenceStatus,
-    toggleSentenceFavorite,
-    recordSentenceAnswers,
-    recordSentenceGameCompletion,
-    insertSentences,
-  }), [
-    addSentenceList, allSentences, deleteSentence, deleteSentenceList, deletedSentences, insertSentences,
-    isLoading, loadError, permanentlyDeleteSentence, permanentlyDeleteSentences, recordSentenceAnswers,
-    recordSentenceGameCompletion, reloadSentences, renameSentenceList, reorderSentenceLists, restoreSentence,
-    saveSentence, sentenceLists, sentences, toggleSentenceFavorite, updateSentenceStatus,
-  ]);
+  const value = useMemo<SentenceContextValue>(
+    () => ({
+      sentenceLists,
+      sentences,
+      deletedSentences,
+      isLoading,
+      loadError,
+      reloadSentences,
+      addSentenceList,
+      renameSentenceList,
+      deleteSentenceList,
+      reorderSentenceLists,
+      saveSentence,
+      deleteSentence,
+      restoreSentence,
+      permanentlyDeleteSentence,
+      permanentlyDeleteSentences,
+      updateSentenceStatus,
+      toggleSentenceFavorite,
+      recordSentenceAnswers,
+      recordSentenceGameCompletion,
+      insertSentences,
+    }),
+    [
+      addSentenceList, allSentences, deleteSentence, deleteSentenceList, deletedSentences, insertSentences,
+      isLoading, loadError, permanentlyDeleteSentence, permanentlyDeleteSentences, recordSentenceAnswers,
+      recordSentenceGameCompletion, reloadSentences, renameSentenceList, reorderSentenceLists, restoreSentence,
+      saveSentence, sentenceLists, sentences, toggleSentenceFavorite, updateSentenceStatus,
+    ],
+  );
 
   return <SentenceContext.Provider value={value}>{children}</SentenceContext.Provider>;
 }
