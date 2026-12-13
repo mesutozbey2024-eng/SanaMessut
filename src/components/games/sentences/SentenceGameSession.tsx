@@ -421,6 +421,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
               {index + 1 >= total ? 'Bitir' : 'Sonraki'}
             </button>
           </div>
+          </div>
         </div>
       </div>
     );
@@ -567,6 +568,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
               );
             })}
           </div>
+          </div>
         </div>
       </div>
     );
@@ -672,6 +674,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
               </button>
             )}
           </div>
+          </div>
         </div>
       </div>
     );
@@ -730,6 +733,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
               Devam
             </button>
           )}
+          </div>
         </div>
       </div>
     );
