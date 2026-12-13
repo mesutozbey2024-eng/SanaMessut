@@ -18,7 +18,14 @@ const PRINT_STYLES = `
   tr { break-inside: avoid; }
 `;
 
-export function openPrintableWordList(table: { labels: string[]; rows: string[][] }): boolean {
+export function openPrintableSentenceList(table: { labels: string[]; rows: string[][] }): boolean {
+  return openPrintableWordList(table, 'SanaMessut cümle listesi');
+}
+
+export function openPrintableWordList(
+  table: { labels: string[]; rows: string[][] },
+  title = 'SanaMessut kelime listesi',
+): boolean {
   const printWindow = window.open('', '_blank');
   if (!printWindow) return false;
 
@@ -32,12 +39,12 @@ export function openPrintableWordList(table: { labels: string[]; rows: string[][
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<title>SanaMessut kelime listesi</title>
+<title>${escapeHtml(title)}</title>
 <style>${PRINT_STYLES}</style>
 </head>
 <body>
-<h1>SanaMessut kelime listesi</h1>
-<p class="meta">${table.rows.length} kelime · ${escapeHtml(date)}</p>
+<h1>${escapeHtml(title)}</h1>
+<p class="meta">${table.rows.length} kayıt · ${escapeHtml(date)}</p>
 <table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
 </body>
 </html>`);

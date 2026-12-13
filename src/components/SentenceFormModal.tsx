@@ -10,6 +10,7 @@ import { useSentences } from '@/contexts/SentenceContext';
 import { describeError } from '@/lib/errors';
 import { uploadSentenceImage } from '@/lib/imageUpload';
 import {
+  findDuplicateSentenceLists,
   findDuplicateSentences,
   SENTENCE_FINNISH_MAX,
   SENTENCE_FOCUS_MAX,
