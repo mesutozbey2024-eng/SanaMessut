@@ -9,6 +9,7 @@ import { closeTopLayer } from '@/lib/modalStack';
 
 import { useAuth } from '@/contexts/AuthContext';
 import { useLibrary } from '@/contexts/LibraryContext';
+import { useSentences } from '@/contexts/SentenceContext';
 import { useAutoPickVoices } from '@/hooks/useSpeechSettings';
 import { describeError } from '@/lib/errors';
 
@@ -237,11 +238,16 @@ export default function AppShell({ activeTab, onTabChange, children }: AppShellP
 export function SettingsPage() {
   const { user, signOut } = useAuth();
   const { getDeletedWords, restoreWord, restoreWords, permanentlyDeleteWord, permanentlyDeleteWords } = useLibrary();
+  const { deletedSentences, restoreSentence, permanentlyDeleteSentence, permanentlyDeleteSentences } = useSentences();
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [recycleOpen, setRecycleOpen] = useState(false);
   const [recycleError, setRecycleError] = useState<string | null>(null);
   const [confirmPurge, setConfirmPurge] = useState<string | null>(null);
   const [confirmPurgeMany, setConfirmPurgeMany] = useState<string[] | null>(null);
+  const [sentenceRecycleOpen, setSentenceRecycleOpen] = useState(false);
+  const [sentenceRecycleError, setSentenceRecycleError] = useState<string | null>(null);
+  const [confirmSentencePurge, setConfirmSentencePurge] = useState<string | null>(null);
+  const [confirmSentencePurgeMany, setConfirmSentencePurgeMany] = useState<string[] | null>(null);
 
   const deletedWords = getDeletedWords();
 
@@ -435,6 +441,136 @@ export function SettingsPage() {
           confirmLabel="Evet, tümünü kalıcı sil"
           onConfirm={() => handlePurgeMany(confirmPurgeMany)}
           onClose={() => setConfirmPurgeMany(null)}
+        />
+      )}
+
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <button
+          type="button"
+          onClick={() => setSentenceRecycleOpen((open) => !open)}
+          aria-expanded={sentenceRecycleOpen}
+          className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-slate-50"
+        >
+          <span className="inline-flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
+              <Trash2 className="h-5 w-5" />
+            </span>
+            <span>
+              <span className="block font-bold text-slate-900">Cümle Geri Dönüşüm Kutusu</span>
+              <span className="block text-sm text-slate-500">
+                {deletedSentences.length > 0 ? `${deletedSentences.length} silinmiş cümle` : 'Silinmiş cümle yok'}
+              </span>
+            </span>
+          </span>
+          <ChevronDown className={`h-5 w-5 shrink-0 text-slate-400 transition ${sentenceRecycleOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+        </button>
+
+        {sentenceRecycleOpen && (
+          <div className="border-t border-slate-100 p-4 sm:p-5">
+            {deletedSentences.length === 0 ? (
+              <p className="py-4 text-center text-sm text-slate-500">
+                Cümle geri dönüşüm kutusu boş. Sildiğiniz cümleler burada görünür ve istediğinizde geri yükleyebilirsiniz.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {deletedSentences.map((sentence) => (
+                  <div
+                    key={sentence.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-slate-900">{sentence.finnish}</p>
+                      <p className="truncate text-sm text-slate-500">{sentence.turkish}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSentenceRecycleError(null);
+                          void restoreSentence(sentence.id).catch((err) => setSentenceRecycleError(describeError(err)));
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-800 transition hover:bg-blue-100"
+                      >
+                        <RotateCcw className="h-4 w-4" /> Geri yükle
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmSentencePurge(sentence.id)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100"
+                      >
+                        <Trash2 className="h-4 w-4" /> Kalıcı sil
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                {deletedSentences.length > 1 && (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSentenceRecycleError(null);
+                        void Promise.all(deletedSentences.map((sentence) => restoreSentence(sentence.id)))
+                          .catch((err) => setSentenceRecycleError(describeError(err)));
+                      }}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-800 transition hover:bg-blue-100"
+                    >
+                      <RotateCcw className="h-4 w-4" /> Tümünü geri yükle
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmSentencePurgeMany(deletedSentences.map((sentence) => sentence.id))}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-4 w-4" /> Tümünü kalıcı sil
+                    </button>
+                  </div>
+                )}
+                {sentenceRecycleError && (
+                  <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{sentenceRecycleError}</p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {confirmSentencePurge && (
+        <ConfirmModal
+          title="Cümleyi kalıcı olarak sil"
+          message="Bu cümle kalıcı olarak silinecek ve geri yüklenemeyecek. Emin misiniz?"
+          confirmLabel="Evet, kalıcı sil"
+          tone="danger"
+          onConfirm={async () => {
+            setSentenceRecycleError(null);
+            try {
+              await permanentlyDeleteSentence(confirmSentencePurge);
+              setConfirmSentencePurge(null);
+            } catch (err) {
+              setSentenceRecycleError(describeError(err));
+              setConfirmSentencePurge(null);
+            }
+          }}
+          onClose={() => setConfirmSentencePurge(null)}
+        />
+      )}
+
+      {confirmSentencePurgeMany && (
+        <ConfirmModal
+          title="Tümünü kalıcı olarak sil"
+          message={`${confirmSentencePurgeMany.length} cümle kalıcı olarak silinecek ve geri yüklenemeyecek. Emin misiniz?`}
+          confirmLabel="Evet, tümünü kalıcı sil"
+          tone="danger"
+          onConfirm={async () => {
+            setSentenceRecycleError(null);
+            try {
+              await permanentlyDeleteSentences(confirmSentencePurgeMany);
+              setConfirmSentencePurgeMany(null);
+            } catch (err) {
+              setSentenceRecycleError(describeError(err));
+              setConfirmSentencePurgeMany(null);
+            }
+          }}
+          onClose={() => setConfirmSentencePurgeMany(null)}
         />
       )}
 

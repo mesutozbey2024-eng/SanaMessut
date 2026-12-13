@@ -1,9 +1,11 @@
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowUpDown, ChevronRight, Heart, MessageSquareText, Pencil, Plus, Search, X } from 'lucide-react';
+import { ArrowUpDown, ChevronRight, Download, Heart, MessageSquareText, Pencil, Plus, Search, Upload, X } from 'lucide-react';
 import ConfirmModal from '@/components/ConfirmModal';
 import LearningBattery from '@/components/LearningBattery';
 import Modal from '@/components/Modal';
+import SentenceBulkExportModal from '@/components/SentenceBulkExportModal';
 import SentenceFormModal from '@/components/SentenceFormModal';
+import SentenceImportModal from '@/components/SentenceImportModal';
 import SentenceList from '@/components/SentenceList';
 import StickyHeader from '@/components/StickyHeader';
 import { useSentences } from '@/contexts/SentenceContext';
@@ -48,6 +50,8 @@ export default function SentencesPage() {
   const [editingList, setEditingList] = useState<{ id: string; name: string } | null>(null);
   const [pendingDeleteListId, setPendingDeleteListId] = useState<string | null>(null);
   const [addingToListId, setAddingToListId] = useState<string | null>(null);
+  const [showImport, setShowImport] = useState(false);
+  const [showExport, setShowExport] = useState(false);
   const [sortMode, setSortMode] = useStoredState<SentenceListSortMode>(SENTENCE_LIST_SORT_KEY, 'manual');
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
@@ -196,7 +200,36 @@ export default function SentencesPage() {
             onClose={() => setAddingToListId(null)}
           />
         )}
-        <div className="flex justify-end">
+        {showImport && (
+          <SentenceImportModal
+            defaultListId={selection.kind === 'list' ? selection.id : null}
+            onClose={() => setShowImport(false)}
+          />
+        )}
+        {showExport && (
+          <SentenceBulkExportModal
+            sentences={detail.items}
+            lists={sentenceLists}
+            initialListIds={selection.kind === 'list' ? [selection.id] : []}
+            onClose={() => setShowExport(false)}
+          />
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setShowImport(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-semibold text-blue-800 shadow-sm transition hover:bg-blue-100"
+          >
+            <Upload className="h-4 w-4" /> Toplu cümle ekle
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowExport(true)}
+            disabled={sentences.length === 0}
+            className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-semibold text-blue-800 shadow-sm transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Download className="h-4 w-4" /> Dışa Aktar
+          </button>
           <button
             type="button"
             onClick={() => setAddingToListId(selection.kind === 'list' ? selection.id : '')}
