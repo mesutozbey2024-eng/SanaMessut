@@ -1,6 +1,9 @@
 [functions.generate-word-image]
 verify_jwt = true
 
+[functions.generate-sentence-image]
+verify_jwt = true
+
 # IMPORTANT (transfer guide):
 # After moving this project to another Bolt account, the previous account's
 # functions-deploy-state.json made deploys skip this function even though the

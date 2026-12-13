@@ -13,7 +13,6 @@ import { speakWithPreferredEngine } from '@/lib/speech';
 import type {
   Sentence,
   SentenceGameId,
-  SentenceLearningStatus,
   SentenceQuizGameId,
 } from '@/lib/sentences';
 

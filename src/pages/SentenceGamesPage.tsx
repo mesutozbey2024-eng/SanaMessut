@@ -1,17 +1,17 @@
 import { useCallback, useMemo, useState } from 'react';
-import { ChevronDown, Heart, SlidersHorizontal, XCircle } from 'lucide-react';
+import { Check, ChevronDown, Heart, SlidersHorizontal, XCircle } from 'lucide-react';
 import SentenceGameSession from '@/components/games/sentences/SentenceGameSession';
+import SentenceGameFilterFields from '@/components/games/sentences/SentenceGameFilterFields';
 import LearningBattery from '@/components/LearningBattery';
 import { useBackLayer } from '@/hooks/useBackLayer';
 import { useSentenceGameSettings } from '@/hooks/useSentenceGameSettings';
-import { useStoredState } from '@/hooks/useStoredState';
 import { useSentences } from '@/contexts/SentenceContext';
 import { useAppHeader } from '@/contexts/AppHeaderContext';
 import {
   SENTENCE_GAME_DEFINITIONS,
   getNextSentenceGameDefinition,
 } from '@/lib/games/sentenceGameDefinitions';
-import { isSentenceGameWrong, getSentenceProgress } from '@/lib/sentences';
+import { isSentenceGameWrong, getSentenceProgress, SENTENCE_LEARNING_STATUS_OPTIONS } from '@/lib/sentences';
 import type { SentenceGameId } from '@/lib/sentences';
 import type { Sentence } from '@/lib/sentences';
 
@@ -77,11 +77,19 @@ export default function SentenceGamesPage() {
     if (config.listIds.length > 0) {
       pool = pool.filter((sentence) => sentence.list_id !== null && config.listIds.includes(sentence.list_id));
     }
+    if (config.statuses.length > 0) {
+      pool = pool.filter((sentence) => config.statuses.includes(sentence.learning_status));
+    }
     if (config.favoritesOnly) {
       pool = pool.filter((sentence) => sentence.is_favorite);
     }
     if (config.wrongOnly) {
       pool = pool.filter((sentence) => SENTENCE_GAME_DEFINITIONS.some((def) => isSentenceGameWrong(sentence, def.id)));
+    }
+    if (config.order === 'alphabetical') {
+      pool = [...pool].sort((a, b) => a.finnish.localeCompare(b.finnish, 'fi-FI'));
+    } else if (config.order === 'added') {
+      pool = [...pool].sort((a, b) => a.created_at.localeCompare(b.created_at));
     }
     return pool;
   }, [sentences, config]);
@@ -134,15 +142,18 @@ export default function SentenceGamesPage() {
   }
 
   const selectedLists = config.listIds.length === 0
-    ? [{ id: '__all_sentences__', name: 'Tüm cümleler', count: sentences.length }]
+    ? [{ id: '__all_sentences__', name: 'Tüm cümleler' }]
     : config.listIds.map((id) => {
         const list = sentenceLists.find((item) => item.id === id);
-        const listSentences = sentences.filter((sentence) => sentence.list_id === id);
-        return { id, name: list?.name ?? 'Bilinmeyen liste', count: listSentences.length };
+        return { id, name: list?.name ?? 'Bilinmeyen liste' };
       });
 
   const toggleFavoritesOnly = () => updateConfig({ ...config, favoritesOnly: !config.favoritesOnly });
   const toggleWrongOnly = () => updateConfig({ ...config, wrongOnly: !config.wrongOnly });
+
+  const selectedStatusLabels = config.statuses
+    .map((status) => SENTENCE_LEARNING_STATUS_OPTIONS.find((option) => option.value === status)?.label)
+    .filter((label): label is string => Boolean(label));
 
   return (
     <div className="space-y-4">
@@ -175,11 +186,7 @@ export default function SentenceGamesPage() {
               <div key={list.id}>
                 <p className="truncate text-center text-lg font-extrabold text-slate-900">{list.name}</p>
                 <LearningBattery
-                  progress={getSentenceProgress(
-                    config.listIds.length === 0
-                      ? sentences
-                      : sentences.filter((sentence) => sentence.list_id !== null && config.listIds.includes(sentence.list_id)),
-                  )}
+                  progress={getSentenceProgress(gameSentences)}
                   label={`${list.name} ilerlemesi`}
                 />
               </div>
@@ -216,35 +223,23 @@ export default function SentenceGamesPage() {
           </div>
           {showFilterSettings && (
             <div className="space-y-4 border-t border-slate-100 pt-4 text-left">
-              <p className="text-sm font-semibold text-slate-700">Cümle listeleri</p>
-              <div className="flex flex-wrap gap-2">
-                {sentenceLists.length === 0 && (
-                  <p className="text-sm text-slate-500">Henüz cümle listesi yok; tüm cümleler kullanılır.</p>
-                )}
-                {sentenceLists.map((list) => {
-                  const active = config.listIds.includes(list.id);
-                  return (
-                    <button
-                      key={list.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => updateConfig({
-                        ...config,
-                        listIds: active
-                          ? config.listIds.filter((id) => id !== list.id)
-                          : [...config.listIds, list.id],
-                      })}
-                      className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                        active
-                          ? 'border-blue-600 bg-blue-600 text-white'
-                          : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'
-                      }`}
-                    >
-                      {list.name}
-                    </button>
-                  );
-                })}
-              </div>
+              <SentenceGameFilterFields
+                config={config}
+                onChange={updateConfig}
+                sentenceLists={sentenceLists}
+                sentences={sentences}
+              />
+              {selectedStatusLabels.length > 0 && (
+                <p className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600">
+                  Öğrenme durumu:
+                  {selectedStatusLabels.map((label) => (
+                    <span key={label} className="inline-flex items-center gap-1 rounded-full border border-blue-600 bg-blue-50 px-2.5 py-1 text-blue-950">
+                      <Check className="h-3 w-3 text-blue-700" aria-hidden="true" />
+                      {label}
+                    </span>
+                  ))}
+                </p>
+              )}
             </div>
           )}
         </div>

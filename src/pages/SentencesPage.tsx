@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowUpDown, ChevronRight, Download, FileUp, Heart, MessageSquareText, Pencil, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import ConfirmModal from '@/components/ConfirmModal';
 import LearningBattery from '@/components/LearningBattery';
@@ -31,9 +31,6 @@ import { orderSentenceLists, SENTENCE_LIST_SORT_KEY, SENTENCE_LIST_SORT_OPTIONS,
 const SENTENCE_SORT_KEY = 'sanamessut.sentenceSort';
 
 const DRAG_MIME = 'text/sentence-list-id';
-const FAVORITES_ID = '__favorites__';
-const ALL_SENTENCES_ID = '__all_sentences__';
-const UNLISTED_ID = '__unlisted__';
 
 type Selection =
   | { kind: 'all' }
