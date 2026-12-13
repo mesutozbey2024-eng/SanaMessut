@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, Download, Printer } from 'lucide-react';
 import Modal from '@/components/Modal';
-import { openPrintableSentenceList } from '@/lib/wordPrint';
+import { openPrintableSentenceList } from '@/lib/sentencePrint';
 import {
   createSentenceFileBlob,
   downloadSentenceFile,
