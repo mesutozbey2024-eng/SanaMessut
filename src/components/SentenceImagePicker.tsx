@@ -17,7 +17,7 @@ export interface PickedSentenceImage {
 interface SentenceImagePickerProps {
   finnish: string;
   turkish: string;
-  onPick: (picked: PickedSentenceImage) -> void;
+  onPick: (picked: PickedSentenceImage) => void;
   onClose: () => void;
 }
 

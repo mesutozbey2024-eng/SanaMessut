@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ImagePlus, Plus, Trash2 } from 'lucide-react';
 import ConfirmModal from '@/components/ConfirmModal';
-import ImagePicker, { type PickedImage } from '@/components/ImagePicker';
+import SentenceImagePicker, { type PickedSentenceImage } from '@/components/SentenceImagePicker';
 import Modal from '@/components/Modal';
 import WordImage from '@/components/WordImage';
 import type { ImageDraft } from '@/components/ImageField';
@@ -72,7 +72,7 @@ export default function SentenceFormModal({ sentence, onClose, defaultListId = n
     return () => URL.revokeObjectURL(objectUrl);
   }, [image.file]);
 
-  const handlePicked = (picked: PickedImage) => {
+  const handlePicked = (picked: PickedSentenceImage) => {
     setIsPickingImage(false);
     if (!picked.file && !picked.url) {
       setImage({ file: null, url: null, source: null });
@@ -106,7 +106,7 @@ export default function SentenceFormModal({ sentence, onClose, defaultListId = n
         focus_expression: focusExpression.trim() === '' ? null : focusExpression,
         image_url: imageUrl,
         image_source: imageUrl ? imageSource : null,
-        image_credit: null,
+        image_credit: imageSource === 'ai_generated' ? 'Cloudflare Workers AI · Llama prompt + FLUX (sahne)' : null,
       };
       await saveSentence(values, sentence?.id ?? null);
       onClose();
@@ -293,7 +293,7 @@ export default function SentenceFormModal({ sentence, onClose, defaultListId = n
       </form>
 
       {isPickingImage && (
-        <ImagePicker
+        <SentenceImagePicker
           finnish={finnish}
           turkish={turkish}
           onPick={handlePicked}

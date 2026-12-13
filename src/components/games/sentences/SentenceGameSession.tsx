@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Heart, Undo2, Volume2, X } from 'lucide-react';
+import { Check, Heart, List, Trophy, Undo2, Volume2, X } from 'lucide-react';
 import GameTopBar from '@/components/games/GameTopBar';
 import GameEndActions from '@/components/games/GameEndActions';
 import FlashcardStatusPicker from '@/components/games/FlashcardStatusPicker';
 import SpeakButton from '@/components/SpeakButton';
+import WordImage from '@/components/WordImage';
 import { useKeepAliveAudio } from '@/hooks/useKeepAliveAudio';
 import { useBackLayer } from '@/hooks/useBackLayer';
 import { useSentences } from '@/contexts/SentenceContext';
@@ -283,12 +284,23 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   if (finished) {
     const correctCount = answers.filter((answer) => answer.correct).length;
     const wrongIds = [...new Set(answers.filter((answer) => !answer.correct).map((answer) => answer.sentenceId))];
+    const wrongSentences = wrongIds
+      .map((id) => sentences.find((sentence) => sentence.id === id))
+      .filter((sentence): sentence is Sentence => Boolean(sentence));
+    const wrongAnswerMap = new Map<string, boolean>();
+    for (const answer of answers) {
+      if (!answer.correct) wrongAnswerMap.set(answer.sentenceId, true);
+    }
+    const wrongEntries = wrongSentences.filter((sentence) => wrongAnswerMap.has(sentence.id));
     return (
       <div className="flex h-full flex-col">
         <GameTopBar title={title} current={total} total={total} onExit={onExit} />
         <div className="mx-auto w-full max-w-3xl space-y-6 overflow-y-auto p-4">
-          <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-            <p className="text-sm font-medium text-slate-500">{title} tamamlandı</p>
+          <div className="relative overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-sm sm:p-8">
+            <span className="relative mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
+              <Trophy className="h-7 w-7" aria-hidden="true" />
+            </span>
+            <p className="mt-4 text-sm font-medium text-slate-500">{title} tamamlandı</p>
             <p className="mt-1 text-5xl font-extrabold text-slate-900">
               %{total === 0 ? 0 : Math.round((correctCount / Math.max(1, answers.length)) * 100)}
             </p>
@@ -308,6 +320,25 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
               </div>
             </dl>
           </div>
+          {wrongEntries.length > 0 && (
+            <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                <List className="h-5 w-5 text-rose-600" aria-hidden="true" />
+                Yanlış cevaplanan cümleler
+              </h3>
+              <ul className="divide-y divide-slate-100">
+                {wrongEntries.map((sentence) => (
+                  <li key={sentence.id} className="flex items-center justify-between gap-3 py-3">
+                    <div className="min-w-0">
+                      <p className="break-words font-semibold text-slate-900">{sentence.finnish}</p>
+                      <p className="break-words text-sm text-slate-500">{sentence.turkish}</p>
+                    </div>
+                    <SpeakButton text={sentence.finnish} language="fi" label="Fince telaffuz" />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <GameEndActions
             wrongCount={wrongIds.length}
             onRetryWrong={() => onRetryWrong(wrongIds)}
@@ -325,27 +356,36 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   if (gameId === 'sentence-flashcards') {
     const isFlipped = flippedIds.includes(current.id);
     return (
-      <div className="flex h-full flex-col">
+      <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none">
         <GameTopBar title={title} current={index + 1} total={total} onExit={onExit} />
-        <div className="flex flex-1 flex-col items-center justify-center gap-6 overflow-y-auto p-4">
-          <button
-            type="button"
-            onClick={() => {
-              if (!isFlipped) setFlippedIds((ids) => [...ids, current.id]);
-            }}
-            aria-label={isFlipped ? 'Kartı çevir' : 'Kartı çevirmek için dokunun'}
-            className="flex min-h-64 w-full max-w-xl flex-col items-center justify-center gap-4 rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-md transition"
-          >
-            {isFlipped ? (
-              <>
-                <p className="break-words text-lg font-semibold text-slate-900">{current.turkish}</p>
-                {current.grammar_note && <p className="break-words text-sm text-slate-500">{current.grammar_note}</p>}
-                <SpeakButton text={current.finnish} language="fi" label="Fince cümleyi dinle" />
-              </>
-            ) : (
-              <p className="break-words text-xl font-bold leading-relaxed text-slate-900">{current.finnish}</p>
-            )}
-          </button>
+        <div className="native-game-content mx-auto min-h-0 w-full max-w-2xl flex-1 overflow-hidden px-2 pb-16 pt-2 sm:px-4 sm:pb-20 sm:pt-3">
+          <div className="desktop-game-scale flex h-full flex-col justify-center gap-4">
+            <button
+              type="button"
+              onClick={() => {
+                if (!isFlipped) setFlippedIds((ids) => [...ids, current.id]);
+              }}
+              aria-label={isFlipped ? 'Kartı çevir' : 'Kartı çevirmek için dokunun'}
+              className="flex min-h-64 w-full flex-col items-center justify-center gap-4 overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-md transition"
+            >
+              {isFlipped ? (
+                <>
+                  <p className="break-words text-lg font-semibold text-slate-900">{current.turkish}</p>
+                  {current.grammar_note && <p className="break-words text-sm text-slate-500">{current.grammar_note}</p>}
+                  <SpeakButton text={current.finnish} language="fi" label="Fince cümleyi dinle" />
+                </>
+              ) : (
+                <>
+                  <WordImage
+                    src={current.image_url}
+                    alt=""
+                    fit="cover"
+                    className="aspect-square w-full max-w-xs rounded-2xl"
+                  />
+                  <p className="break-words text-xl font-bold leading-relaxed text-slate-900">{current.finnish}</p>
+                </>
+              )}
+            </button>
           <div className="flex items-center gap-3">
             <FlashcardStatusPicker
               status={current.learning_status}
@@ -423,10 +463,10 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
       }
     };
     return (
-      <div className="flex h-full flex-col">
+      <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none">
         <GameTopBar title={title} current={index + 1} total={matchingGroups.length} onExit={onExit} />
-        <div className="flex-1 overflow-y-auto p-4">
-          <div className="mx-auto grid max-w-3xl grid-cols-2 gap-3">
+        <div className="native-game-content mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-y-auto px-2 pb-16 pt-2 sm:px-4 sm:pb-20 sm:pt-3">
+          <div className="desktop-game-scale mx-auto grid max-w-3xl grid-cols-2 gap-3">
             <div className="space-y-2">
               {fiSide.map((sentence) => {
                 const matched = matchedIds.includes(sentence.id);
@@ -483,9 +523,10 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   // 6. Cümledeki Eksik Kelimeyi Bul (odak ifade).
   if (gameId === 'sentence-fill-blank' && blankQuestion && blankOptions) {
     return (
-      <div className="flex h-full flex-col">
+      <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none">
         <GameTopBar title={title} current={index + 1} total={total} onExit={onExit} />
-        <div className="flex flex-1 flex-col items-center justify-center gap-6 overflow-y-auto p-4">
+        <div className="native-game-content mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-hidden px-2 pb-16 pt-2 sm:px-4 sm:pb-20 sm:pt-3">
+          <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-6 overflow-y-auto">
           <p className="max-w-xl break-words text-center text-lg font-semibold leading-relaxed text-slate-900">
             {blankQuestion.before}
             <span className="mx-1 inline-block rounded-lg border-2 border-dashed border-blue-400 bg-blue-50 px-3 py-0.5 text-blue-700">
@@ -534,9 +575,10 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   // 7/8. Kelime sıralama: kelime kutucukları, dokunarak yerleştir/geri al.
   if (gameId === 'sentence-order-words' || gameId === 'sentence-listen-order-words') {
     return (
-      <div className="flex h-full flex-col">
+      <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none">
         <GameTopBar title={title} current={index + 1} total={total} onExit={onExit} />
-        <div className="flex flex-1 flex-col items-center justify-center gap-5 overflow-y-auto p-4">
+        <div className="native-game-content mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-hidden px-2 pb-16 pt-2 sm:px-4 sm:pb-20 sm:pt-3">
+          <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-5 overflow-y-auto">
           {gameId === 'sentence-listen-order-words' && (
             <button
               type="button"
@@ -638,9 +680,10 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   // 9. Fince Cümleyi Yaz: affedici karşılaştırma, sonrasında doğrusunu göster + söyle.
   if (gameId === 'sentence-type-fi') {
     return (
-      <div className="flex h-full flex-col">
+      <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none">
         <GameTopBar title={title} current={index + 1} total={total} onExit={onExit} />
-        <div className="flex flex-1 flex-col items-center justify-center gap-5 overflow-y-auto p-4">
+        <div className="native-game-content mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-hidden px-2 pb-16 pt-2 sm:px-4 sm:pb-20 sm:pt-3">
+          <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-5 overflow-y-auto">
           <p className="max-w-xl break-words text-center text-lg font-semibold leading-relaxed text-slate-900">{current.turkish}</p>
           <textarea
             value={typed}
@@ -695,9 +738,10 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   // 10/11. Dinleme çifti oyunları: cümleler sırayla otomatik okunur.
   if (isListeningPairGame(gameId)) {
     return (
-      <div className="flex h-full flex-col">
+      <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none">
         <GameTopBar title={title} current={index + 1} total={total} onExit={onExit} />
-        <div className="flex flex-1 flex-col items-center justify-center gap-6 overflow-y-auto p-4">
+        <div className="native-game-content mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-hidden px-2 pb-16 pt-2 sm:px-4 sm:pb-20 sm:pt-3">
+          <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-6 overflow-y-auto">
           {isSpeakingPair && <p className="text-sm font-semibold text-blue-700">Okunuyor...</p>}
           <div className="w-full max-w-xl rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-sm">
             <p className="break-words text-lg font-semibold leading-relaxed text-slate-900">
@@ -734,6 +778,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
               {index + 1 >= total ? 'Bitir' : 'Sonraki'}
             </button>
           </div>
+          </div>
         </div>
       </div>
     );
@@ -742,9 +787,10 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   // 2/3/5. Seçmeli sorular.
   if (choiceQuestion) {
     return (
-      <div className="flex h-full flex-col">
+      <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none">
         <GameTopBar title={title} current={index + 1} total={total} onExit={onExit} />
-        <div className="flex flex-1 flex-col items-center justify-center gap-6 overflow-y-auto p-4">
+        <div className="native-game-content mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-hidden px-2 pb-16 pt-2 sm:px-4 sm:pb-20 sm:pt-3">
+          <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-6 overflow-y-auto">
           {choiceQuestion.speakPrompt && (
             <button
               type="button"
@@ -789,6 +835,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
                 </button>
               );
             })}
+          </div>
           </div>
         </div>
       </div>

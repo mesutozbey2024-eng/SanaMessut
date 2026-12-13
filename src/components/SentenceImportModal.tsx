@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { Plus, X } from 'lucide-react';
 import Modal from '@/components/Modal';
 import GoogleAiSentencePanel from '@/components/GoogleAiSentencePanel';
+import GoogleAiSentenceTranslatePanel from '@/components/GoogleAiSentenceTranslatePanel';
 import { useSentences } from '@/contexts/SentenceContext';
 import { useBackLayer } from '@/hooks/useBackLayer';
 import { describeError } from '@/lib/errors';
@@ -166,6 +167,7 @@ export default function SentenceImportModal({ onClose, defaultListId = null, onO
                 Önizle
               </button>
             </div>
+            {extractedText.trim() !== '' && <GoogleAiSentenceTranslatePanel sourceText={extractedText} />}
             {onOpenSingleForm && (
               <button
                 type="button"

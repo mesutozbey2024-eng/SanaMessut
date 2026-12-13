@@ -72,7 +72,7 @@ export default function SentenceBulkActionsModal({ selected, onClose, onDone, on
       const sentence = missing[index];
       try {
         const { data, error: functionError } = await supabase.functions.invoke<{ url?: string; error?: string }>(
-          'generate-word-image',
+          'generate-sentence-image',
           { body: { finnish: sentence.finnish, turkish: sentence.turkish } },
         );
         if (functionError || !data?.url) {

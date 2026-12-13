@@ -17,3 +17,11 @@ export const GOOGLE_AI_SENTENCE_IMPORT_PROMPT = `Lütfen sana verdiğim metni, b
 4. Çıktıyı SADECE şu biçimde, alt alta ver; her satıra bir cümle çifti:
 Fince cümle | Türkçe anlamı
 5. "ÖRNEK CÜMLELER" gibi bir bölüm açma, başlık ekleme, sohbet veya açıklama yazma; yalnızca listeyi ver.`;
+
+export const GOOGLE_AI_SENTENCE_TRANSLATE_PROMPT = `Lütfen sana verdiğim Türkçe metni, belgeyi veya fotoğraftaki yazıyı incele.
+1. İçindeki her Türkçe cümleyi doğal ve akıcı Fince'ye çevir. Cümleleri özetleme, kısaltma veya değiştirme; anlamı birebir koru.
+2. Cümlelerin sırasını koru.
+3. Çıktıyı SADECE şu biçimde, alt alta ver; her satıra bir cümle çifti:
+Fince cümle | Türkçe anlamı
+4. "ÖRNEK CÜMLELER" gibi bir bölüm açma, başlık ekleme, sohbet veya açıklama yazma; yalnızca listeyi ver.
+Not: Eğer verdiğim metin zaten Fince/Türkçe çiftler halindeyse, çiftleri bozmadan yalnızca eksik çevirileri tamamla ve aynı biçimde listele.`;
