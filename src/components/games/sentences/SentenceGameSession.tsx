@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Heart, List, Trophy, Undo2, Volume2, X } from 'lucide-react';
-import GameTopBar from '@/components/games/GameTopBar';
 import GameEndActions from '@/components/games/GameEndActions';
+import GameTopBar from '@/components/games/GameTopBar';
 import FlashcardStatusPicker from '@/components/games/FlashcardStatusPicker';
 import SpeakButton from '@/components/SpeakButton';
-import WordImage from '@/components/WordImage';
+import SentenceCardImage from '@/components/games/sentences/SentenceCardImage';
+import SentenceGameShell, {
+  SentenceGameBackButton,
+  SentenceGamePrimaryButton,
+  SentenceGameSecondaryButton,
+} from '@/components/games/sentences/SentenceGameShell';
 import { useKeepAliveAudio } from '@/hooks/useKeepAliveAudio';
 import { useBackLayer } from '@/hooks/useBackLayer';
 import { useSentences } from '@/contexts/SentenceContext';
 import { shuffle } from '@/lib/random';
 import { speakWithPreferredEngine } from '@/lib/speech';
+import { describeError } from '@/lib/errors';
 import type {
   Sentence,
   SentenceGameId,
@@ -33,6 +39,7 @@ interface SentenceGameSessionProps extends SentenceGameProps {
   onRetryWrong: (ids: string[]) => void;
 }
 
+
 type ChoiceMode = 'fi' | 'tr' | 'listen-tr';
 
 interface ChoiceQuestion {
@@ -44,7 +51,7 @@ interface ChoiceQuestion {
 }
 
 const AUTO_CONTINUE_MS = 1000;
-const MATCHING_GROUP_SIZE = 4;
+const MATCHING_MAX_GROUP_SIZE = 4;
 
 function isSentenceQuiz(id: SentenceGameId): id is SentenceQuizGameId {
   return id !== 'sentence-flashcards' && id !== 'sentence-listen-fi-tr' && id !== 'sentence-listen-tr-fi';
@@ -54,33 +61,36 @@ function isListeningPairGame(id: SentenceGameId): boolean {
   return id === 'sentence-listen-fi-tr' || id === 'sentence-listen-tr-fi';
 }
 
-function buildChoiceQuestion(target: Sentence, pool: Sentence[], mode: ChoiceMode): ChoiceQuestion {
-  const distractors = shuffle(pool.filter((item) => item.id !== target.id)).slice(0, 3);
+function foldText(text: string, language: 'fi' | 'tr'): string {
+  return text.trim().toLocaleLowerCase(language === 'fi' ? 'fi-FI' : 'tr-TR').replace(/\s+/g, ' ');
+}
+
+// Dört seçenekli oyunlar: doğru cevap + birbirinden farklı üç yanlış metin.
+// Aynı metne sahip kayıtlar tekrar seçenek olarak kullanılmaz.
+function buildChoiceQuestion(target: Sentence, pool: Sentence[], mode: ChoiceMode): ChoiceQuestion | null {
+  const optionLanguage: 'fi' | 'tr' = mode === 'fi' ? 'fi' : 'tr';
+  const getText = (sentence: Sentence) => (optionLanguage === 'fi' ? sentence.finnish : sentence.turkish);
+  const answer = getText(target);
+  const seen = new Set([foldText(answer, optionLanguage)]);
+  const distractors: string[] = [];
+  for (const item of shuffle(pool.filter((candidate) => candidate.id !== target.id))) {
+    const text = getText(item).trim();
+    if (!text) continue;
+    const key = foldText(text, optionLanguage);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    distractors.push(text);
+    if (distractors.length === 3) break;
+  }
+  if (distractors.length < 3) return null;
+
   if (mode === 'fi') {
-    return {
-      sentence: target,
-      prompt: target.turkish,
-      speakPrompt: false,
-      options: shuffle([target.finnish, ...distractors.map((item) => item.finnish)]),
-      answer: target.finnish,
-    };
+    return { sentence: target, prompt: target.turkish, speakPrompt: false, options: shuffle([answer, ...distractors]), answer };
   }
   if (mode === 'listen-tr') {
-    return {
-      sentence: target,
-      prompt: target.finnish,
-      speakPrompt: true,
-      options: shuffle([target.turkish, ...distractors.map((item) => item.turkish)]),
-      answer: target.turkish,
-    };
+    return { sentence: target, prompt: target.finnish, speakPrompt: true, options: shuffle([answer, ...distractors]), answer };
   }
-  return {
-    sentence: target,
-    prompt: target.finnish,
-    speakPrompt: false,
-    options: shuffle([target.turkish, ...distractors.map((item) => item.turkish)]),
-    answer: target.turkish,
-  };
+  return { sentence: target, prompt: target.finnish, speakPrompt: false, options: shuffle([answer, ...distractors]), answer };
 }
 
 interface FocusSplit {
@@ -89,16 +99,36 @@ interface FocusSplit {
   after: string;
 }
 
-function splitFocus(sentence: Sentence): FocusSplit | null {
+// Boşluk doldurma için geçerlilik: odak ifade boş değil, Fince cümlede bulunuyor ve yalnızca bir kez geçiyor.
+function getValidFocusSplit(sentence: Sentence): FocusSplit | null {
   const focus = sentence.focus_expression?.trim();
   if (!focus) return null;
-  const index = sentence.finnish.toLocaleLowerCase('fi-FI').indexOf(focus.toLocaleLowerCase('fi-FI'));
-  if (index === -1) return null;
+  const haystack = sentence.finnish.toLocaleLowerCase('fi-FI');
+  const needle = focus.toLocaleLowerCase('fi-FI');
+  const first = haystack.indexOf(needle);
+  if (first === -1) return null;
+  if (haystack.indexOf(needle, first + 1) !== -1) return null;
   return {
-    before: sentence.finnish.slice(0, index),
-    focus: sentence.finnish.slice(index, index + focus.length),
-    after: sentence.finnish.slice(index + focus.length),
+    before: sentence.finnish.slice(0, first),
+    focus: sentence.finnish.slice(first, first + focus.length),
+    after: sentence.finnish.slice(first + focus.length),
   };
+}
+
+// Eşleştirme: kalan sonucu tekli grup bırakmadan dengeli gruplara böler.
+function buildBalancedGroups<T>(items: T[], maxGroupSize: number): T[][] {
+  if (items.length === 0) return [];
+  const groupCount = Math.ceil(items.length / maxGroupSize);
+  const baseSize = Math.floor(items.length / groupCount);
+  const remainder = items.length % groupCount;
+  const groups: T[][] = [];
+  let offset = 0;
+  for (let groupIndex = 0; groupIndex < groupCount; groupIndex += 1) {
+    const size = baseSize + (groupIndex < remainder ? 1 : 0);
+    groups.push(items.slice(offset, offset + size));
+    offset += size;
+  }
+  return groups;
 }
 
 function tokenizeSentence(sentence: string): string[] {
@@ -129,41 +159,81 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   const [mismatchIds, setMismatchIds] = useState<string[]>([]);
   const [groupWrongIds, setGroupWrongIds] = useState<string[]>([]);
   const [isSpeakingPair, setIsSpeakingPair] = useState(false);
+  const [, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const answersRef = useRef(answers);
   answersRef.current = answers;
   const indexRef = useRef(index);
   indexRef.current = index;
   const continueTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const total = sentences.length;
-  const current = sentences[index] as Sentence | undefined;
+  const pendingAnswersRef = useRef<SentenceAnswer[] | null>(null);
 
   const choiceMode: ChoiceMode | null = gameId === 'sentence-choose-fi' ? 'fi'
     : gameId === 'sentence-choose-tr' ? 'tr'
       : gameId === 'sentence-listen-choose-tr' ? 'listen-tr'
         : null;
 
+  // Oyun başlamadan önce geçerli soru havuzu: benzersiz seçenek üretilemeyen
+  // cümleler seçmeli ve boşluk doldurma oyunlarında kuyruğa alınmaz.
+  const playableSentences = useMemo(() => {
+    if (choiceMode) {
+      return sentences.filter((sentence) => buildChoiceQuestion(sentence, sentences, choiceMode) !== null);
+    }
+    if (gameId === 'sentence-fill-blank') {
+      return sentences.filter((sentence) => {
+        const split = getValidFocusSplit(sentence);
+        if (!split) return false;
+        const seen = new Set([foldText(split.focus, 'fi')]);
+        let found = 0;
+        for (const other of sentences) {
+          if (other.id === sentence.id) continue;
+          const otherFocus = other.focus_expression?.trim();
+          if (!otherFocus || getValidFocusSplit(other) === null) continue;
+          const key = foldText(otherFocus, 'fi');
+          if (seen.has(key)) continue;
+          seen.add(key);
+          found += 1;
+          if (found >= 3) return true;
+        }
+        return false;
+      });
+    }
+    return sentences;
+  }, [sentences, gameId, choiceMode]);
+
+  const total = playableSentences.length;
+  const current = playableSentences[index] as Sentence | undefined;
+
   const choiceQuestion = useMemo(() => {
     if (!choiceMode || !current) return null;
-    return buildChoiceQuestion(current, sentences, choiceMode);
-    // Soru, kelime havuzuna göre soru başına bir kez üretilir.
+    return buildChoiceQuestion(current, playableSentences, choiceMode);
+    // Soru, cümle başına bir kez üretilir.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.id]);
+  }, [current?.id, choiceMode]);
 
   const blankQuestion = useMemo(() => {
     if (gameId !== 'sentence-fill-blank' || !current) return null;
-    return splitFocus(current);
+    return getValidFocusSplit(current);
   }, [current, gameId]);
 
   const blankOptions = useMemo(() => {
     if (!blankQuestion || !current) return null;
-    const others = sentences
-      .filter((item) => item.id !== current.id)
-      .map((item) => item.focus_expression?.trim() ?? splitFocus(item)?.focus)
-      .filter((value): value is string => Boolean(value));
-    return shuffle([blankQuestion.focus, ...shuffle(others).slice(0, 3)]);
-  }, [blankQuestion, current, sentences]);
+    const seen = new Set([foldText(blankQuestion.focus, 'fi')]);
+    const distractors: string[] = [];
+    for (const other of shuffle(playableSentences)) {
+      if (other.id === current.id) continue;
+      const otherFocus = other.focus_expression?.trim();
+      if (!otherFocus || !getValidFocusSplit(other)) continue;
+      const key = foldText(otherFocus, 'fi');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      distractors.push(otherFocus);
+      if (distractors.length === 3) break;
+    }
+    if (distractors.length < 3) return null;
+    return shuffle([blankQuestion.focus, ...distractors]);
+  }, [blankQuestion, current, playableSentences]);
 
   const targetTokens = useMemo(
     () => (current ? tokenizeSentence(current.finnish) : []),
@@ -172,25 +242,35 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
 
   const matchingGroups = useMemo(() => {
     if (gameId !== 'sentence-matching') return [];
-    const result: Sentence[][] = [];
-    for (let start = 0; start < sentences.length; start += MATCHING_GROUP_SIZE) {
-      result.push(sentences.slice(start, start + MATCHING_GROUP_SIZE));
-    }
-    return result;
+    return buildBalancedGroups(sentences, MATCHING_MAX_GROUP_SIZE);
   }, [gameId, sentences]);
 
-  const currentGroup = matchingGroups[index] ?? [];
+  const currentGroup = useMemo(() => matchingGroups[index] ?? [], [matchingGroups, index]);
   const fiSide = useMemo(() => shuffle(currentGroup), [currentGroup]);
   const trSide = useMemo(() => shuffle(currentGroup), [currentGroup]);
 
-  const finishGame = useCallback((allAnswers: SentenceAnswer[]) => {
-    if (isSentenceQuiz(gameId)) {
-      void recordSentenceAnswers(gameId, allAnswers);
-    } else {
-      void recordSentenceGameCompletion(gameId, sentences.map((sentence) => sentence.id));
+  // Sonuçlar başarıyla kaydedilmeden tamamlanma ekranı gösterilmez.
+  const saveResults = useCallback(async (allAnswers: SentenceAnswer[]) => {
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      if (isSentenceQuiz(gameId)) {
+        await recordSentenceAnswers(gameId, allAnswers);
+      } else {
+        await recordSentenceGameCompletion(gameId, sentences.map((sentence) => sentence.id));
+      }
+      setFinished(true);
+    } catch (error) {
+      setSaveError(describeError(error));
+    } finally {
+      setIsSaving(false);
     }
-    setFinished(true);
   }, [gameId, recordSentenceAnswers, recordSentenceGameCompletion, sentences]);
+
+  const finishGame = useCallback((allAnswers: SentenceAnswer[]) => {
+    pendingAnswersRef.current = allAnswers;
+    void saveResults(allAnswers);
+  }, [saveResults]);
 
   const resetQuestionState = useCallback(() => {
     setSelectedOption(null);
@@ -232,9 +312,14 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
     }
   }, [finishGame, goToIndex, total]);
 
+  const goNext = useCallback(() => {
+    if (indexRef.current + 1 >= total) finishGame(answersRef.current);
+    else goToIndex(indexRef.current + 1);
+  }, [finishGame, goToIndex, total]);
+
   // Soru başına sıralama oyunu hazırlığı + dinleme oyununda cümleyi otomatik seslendirme.
   useEffect(() => {
-    if (finished || !current) return;
+    if (finished || saveError || !current) return;
     if (gameId === 'sentence-order-words' || gameId === 'sentence-listen-order-words') {
       const tokens = tokenizeSentence(current.finnish);
       setPlacedTokens([]);
@@ -270,7 +355,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
 
   // Dinleme çifti oyunları: her cümle otomatik okunur.
   useEffect(() => {
-    if (!isListeningPairGame(gameId) || finished || !current) return;
+    if (!isListeningPairGame(gameId) || finished || saveError || !current) return;
     keepAlive();
     void speakPairSequence(current, gameId === 'sentence-listen-fi-tr');
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -279,6 +364,27 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   useBackLayer(true, () => {
     if (!finished) onExit();
   });
+
+  // Kayıt hatası: oyun ekranı yerine açıklayıcı uyarı + yeniden deneme gösterilir.
+  if (saveError) {
+    return (
+      <SentenceGameShell title={title} current={total} total={total} onExit={onExit} saveError={saveError}>
+        <div className="flex h-full flex-col items-center justify-center gap-4">
+          <p className="max-w-sm text-center text-sm font-semibold text-slate-700">
+            Sonuçlar kaydedilemediği için oyun tamamlanmadı. Tekrar deneyebilirsiniz.
+          </p>
+          <SentenceGamePrimaryButton
+            onClick={() => {
+              const pending = pendingAnswersRef.current;
+              if (pending) void saveResults(pending);
+            }}
+          >
+            Tekrar dene
+          </SentenceGamePrimaryButton>
+        </div>
+      </SentenceGameShell>
+    );
+  }
 
   if (finished) {
     const correctCount = answers.filter((answer) => answer.correct).length;
@@ -351,40 +457,50 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
 
   if (!current) return null;
 
-  // 1. Cümle Kartları: tam karta dokunarak çevirme.
+  // 1. Cümle Kartları: tam karta dokunarak çevirme; görsel alanı görsel yokken boş kalır.
   if (gameId === 'sentence-flashcards') {
     const isFlipped = flippedIds.includes(current.id);
     return (
-      <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none">
-        <GameTopBar title={title} current={index + 1} total={total} onExit={onExit} />
-        <div className="native-game-content mx-auto min-h-0 w-full max-w-2xl flex-1 overflow-hidden px-2 pb-16 pt-2 sm:px-4 sm:pb-20 sm:pt-3">
-          <div className="desktop-game-scale flex h-full flex-col justify-center gap-4">
-            <button
-              type="button"
-              onClick={() => {
-                if (!isFlipped) setFlippedIds((ids) => [...ids, current.id]);
-              }}
-              aria-label={isFlipped ? 'Kartı çevir' : 'Kartı çevirmek için dokunun'}
-              className="flex min-h-64 w-full flex-col items-center justify-center gap-4 overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-md transition"
-            >
-              {isFlipped ? (
-                <>
-                  <p className="break-words text-lg font-semibold text-slate-900">{current.turkish}</p>
-                  {current.grammar_note && <p className="break-words text-sm text-slate-500">{current.grammar_note}</p>}
-                  <SpeakButton text={current.finnish} language="fi" label="Fince cümleyi dinle" />
-                </>
-              ) : (
-                <>
-                  <WordImage
-                    src={current.image_url}
-                    alt=""
-                    fit="cover"
-                    className="aspect-square w-full max-w-xs rounded-2xl"
-                  />
-                  <p className="break-words text-xl font-bold leading-relaxed text-slate-900">{current.finnish}</p>
-                </>
-              )}
-            </button>
+      <SentenceGameShell
+        title={title}
+        current={index + 1}
+        total={total}
+        onExit={onExit}
+        controls={(
+          <>
+            <SentenceGameBackButton onClick={() => goToIndex(Math.max(0, index - 1))} disabled={index === 0} />
+            <SentenceGamePrimaryButton onClick={goNext}>
+              {index + 1 >= total ? 'Bitir' : 'Sonraki'}
+            </SentenceGamePrimaryButton>
+          </>
+        )}
+      >
+        <div className="desktop-game-scale flex h-full flex-col justify-center gap-4">
+          <button
+            type="button"
+            onClick={() => {
+              if (!isFlipped) setFlippedIds((ids) => [...ids, current.id]);
+            }}
+            aria-label={isFlipped ? 'Kartı çevir' : 'Kartı çevirmek için dokunun'}
+            className="flex min-h-64 w-full flex-col items-center justify-center gap-4 overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-md transition"
+          >
+            {isFlipped ? (
+              <>
+                <p className="break-words text-lg font-semibold text-slate-900">{current.turkish}</p>
+                {current.grammar_note && <p className="break-words text-sm text-slate-500">{current.grammar_note}</p>}
+                <SpeakButton text={current.finnish} language="fi" label="Fince cümleyi dinle" />
+              </>
+            ) : (
+              <>
+                <SentenceCardImage
+                  src={current.image_url}
+                  alt=""
+                  className="aspect-square w-full max-w-xs rounded-2xl"
+                />
+                <p className="break-words text-xl font-bold leading-relaxed text-slate-900">{current.finnish}</p>
+              </>
+            )}
+          </button>
           <div className="flex items-center gap-3">
             <FlashcardStatusPicker
               status={current.learning_status}
@@ -400,33 +516,12 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
               <Heart className={`h-5 w-5 ${current.is_favorite ? 'fill-rose-500 text-rose-500' : 'text-slate-400'}`} />
             </button>
           </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => goToIndex(Math.max(0, index - 1))}
-              disabled={index === 0}
-              className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
-            >
-              Önceki
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (index + 1 >= total) finishGame(answersRef.current);
-                else goToIndex(index + 1);
-              }}
-              className="rounded-xl bg-blue-700 px-5 py-2.5 font-semibold text-white transition hover:bg-blue-800"
-            >
-              {index + 1 >= total ? 'Bitir' : 'Sonraki'}
-            </button>
-          </div>
-          </div>
         </div>
-      </div>
+      </SentenceGameShell>
     );
   }
 
-  // 4. Eşleştirme: küçük gruplar halinde Fince-Türkçe çiftleri.
+  // 4. Eşleştirme: dengeli gruplar halinde Fince-Türkçe çiftleri.
   if (gameId === 'sentence-matching') {
     const completeGroup = () => {
       const entries: SentenceAnswer[] = currentGroup.map((sentence) => ({
@@ -463,10 +558,19 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
       }
     };
     return (
-      <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none">
-        <GameTopBar title={title} current={index + 1} total={matchingGroups.length} onExit={onExit} />
-        <div className="native-game-content mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-y-auto px-2 pb-16 pt-2 sm:px-4 sm:pb-20 sm:pt-3">
-          <div className="desktop-game-scale mx-auto grid max-w-3xl grid-cols-2 gap-3">
+      <SentenceGameShell
+        title={title}
+        current={index + 1}
+        total={matchingGroups.length}
+        onExit={onExit}
+        controls={(
+          <p className="w-full text-center text-xs font-semibold text-slate-600">
+            Önce bir Fince cümleye, ardından karşılığı olan Türkçe cümleye dokunun.
+          </p>
+        )}
+      >
+        <div className="desktop-game-scale mx-auto h-full overflow-y-auto">
+          <div className="mx-auto grid max-w-3xl grid-cols-2 gap-3">
             <div className="space-y-2">
               {fiSide.map((sentence) => {
                 const matched = matchedIds.includes(sentence.id);
@@ -478,7 +582,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
                     type="button"
                     onClick={() => handleFiClick(sentence.id)}
                     disabled={matched}
-                    className={`w-full rounded-2xl border px-3 py-3 text-left text-sm font-semibold transition ${
+                    className={`w-full break-words rounded-2xl border px-3 py-3 text-left text-sm font-semibold transition ${
                       matched ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
                         : mismatch ? 'border-rose-400 bg-rose-50 text-rose-800'
                           : selected ? 'border-blue-400 bg-blue-50 text-blue-900'
@@ -500,7 +604,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
                     type="button"
                     onClick={() => handleTrClick(sentence.id)}
                     disabled={matched}
-                    className={`w-full rounded-2xl border px-3 py-3 text-left text-sm font-semibold transition ${
+                    className={`w-full break-words rounded-2xl border px-3 py-3 text-left text-sm font-semibold transition ${
                       matched ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
                         : mismatch ? 'border-rose-400 bg-rose-50 text-rose-800'
                           : 'border-slate-200 bg-white text-slate-900 hover:border-blue-300'
@@ -512,21 +616,16 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
               })}
             </div>
           </div>
-          <p className="mx-auto mt-4 max-w-3xl text-center text-xs text-slate-500">
-            Önce bir Fince cümleye, ardından karşılığı olan Türkçe cümleye dokunun.
-          </p>
         </div>
-      </div>
+      </SentenceGameShell>
     );
   }
 
-  // 6. Cümledeki Eksik Kelimeyi Bul (odak ifade).
+  // 6. Cümledeki Eksik Kelimeyi Bul (yalnızca geçerli odak ifadeli cümleler kuyruğa alınır).
   if (gameId === 'sentence-fill-blank' && blankQuestion && blankOptions) {
     return (
-      <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none">
-        <GameTopBar title={title} current={index + 1} total={total} onExit={onExit} />
-        <div className="native-game-content mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-hidden px-2 pb-16 pt-2 sm:px-4 sm:pb-20 sm:pt-3">
-          <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-6 overflow-y-auto">
+      <SentenceGameShell title={title} current={index + 1} total={total} onExit={onExit}>
+        <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-6 overflow-y-auto">
           <p className="max-w-xl break-words text-center text-lg font-semibold leading-relaxed text-slate-900">
             {blankQuestion.before}
             <span className="mx-1 inline-block rounded-lg border-2 border-dashed border-blue-400 bg-blue-50 px-3 py-0.5 text-blue-700">
@@ -567,19 +666,55 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
               );
             })}
           </div>
-          </div>
         </div>
-      </div>
+      </SentenceGameShell>
     );
   }
 
   // 7/8. Kelime sıralama: kelime kutucukları, dokunarak yerleştir/geri al.
   if (gameId === 'sentence-order-words' || gameId === 'sentence-listen-order-words') {
     return (
-      <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none">
-        <GameTopBar title={title} current={index + 1} total={total} onExit={onExit} />
-        <div className="native-game-content mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-hidden px-2 pb-16 pt-2 sm:px-4 sm:pb-20 sm:pt-3">
-          <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-5 overflow-y-auto">
+      <SentenceGameShell
+        title={title}
+        current={index + 1}
+        total={total}
+        onExit={onExit}
+        controls={(
+          orderResult === null ? (
+            <>
+              <span />
+              <div className="flex items-center gap-2">
+                <SentenceGameSecondaryButton
+                  onClick={() => {
+                    setRemainingTokens((tokens) => [...tokens, ...placedTokens]);
+                    setPlacedTokens([]);
+                  }}
+                  disabled={placedTokens.length === 0}
+                >
+                  <Undo2 className="h-4 w-4" /> Geri al
+                </SentenceGameSecondaryButton>
+                <SentenceGamePrimaryButton
+                  onClick={() => {
+                    if (placedTokens.length !== targetTokens.length || orderResult !== null) return;
+                    const correct = placedTokens.every((token, position) => token === targetTokens[position]);
+                    setOrderResult(correct);
+                    answerAndAdvance(current.id, correct);
+                  }}
+                  disabled={placedTokens.length !== targetTokens.length}
+                >
+                  Kontrol et
+                </SentenceGamePrimaryButton>
+              </div>
+            </>
+          ) : (
+            <>
+              <span />
+              <SentenceGamePrimaryButton onClick={goNext}>Devam</SentenceGamePrimaryButton>
+            </>
+          )
+        )}
+      >
+        <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-5 overflow-y-auto">
           {gameId === 'sentence-listen-order-words' && (
             <button
               type="button"
@@ -632,60 +767,52 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
               {orderResult ? 'Doğru!' : `Doğru cevap: ${current.finnish}`}
             </div>
           )}
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            {orderResult === null ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (placedTokens.length !== targetTokens.length || orderResult !== null) return;
-                    const correct = placedTokens.every((token, position) => token === targetTokens[position]);
-                    setOrderResult(correct);
-                    answerAndAdvance(current.id, correct);
-                  }}
-                  disabled={placedTokens.length !== targetTokens.length}
-                  className="rounded-xl bg-blue-700 px-6 py-3 font-semibold text-white transition hover:bg-blue-800 disabled:opacity-40"
-                >
-                  Kontrol et
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRemainingTokens((tokens) => [...tokens, ...placedTokens]);
-                    setPlacedTokens([]);
-                  }}
-                  disabled={placedTokens.length === 0}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-3 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
-                >
-                  <Undo2 className="h-4 w-4" /> Geri al
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  if (index + 1 >= total) finishGame(answersRef.current);
-                  else goToIndex(index + 1);
-                }}
-                className="rounded-xl bg-blue-700 px-6 py-3 font-semibold text-white transition hover:bg-blue-800"
-              >
-                Devam
-              </button>
-            )}
-          </div>
-          </div>
         </div>
-      </div>
+      </SentenceGameShell>
     );
   }
 
-  // 9. Fince Cümleyi Yaz: affedici karşılaştırma, sonrasında doğrusunu göster + söyle.
+  // 9. Fince Cümleyi Yaz: doğru/yanlış fark etmeksizin sonuç gösterilir, Sonraki ile ilerlenir.
   if (gameId === 'sentence-type-fi') {
     return (
-      <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none">
-        <GameTopBar title={title} current={index + 1} total={total} onExit={onExit} />
-        <div className="native-game-content mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-hidden px-2 pb-16 pt-2 sm:px-4 sm:pb-20 sm:pt-3">
-          <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-5 overflow-y-auto">
+      <SentenceGameShell
+        title={title}
+        current={index + 1}
+        total={total}
+        onExit={onExit}
+        controls={(
+          typedResult === null ? (
+            <>
+              <span />
+              <SentenceGamePrimaryButton
+                onClick={() => {
+                  if (!current || typedResult !== null || typed.trim() === '') return;
+                  const correct = normalizeTyped(typed) === normalizeTyped(current.finnish);
+                  setTypedResult(correct);
+                  const nextAnswers = [...answersRef.current, { sentenceId: current.id, correct }];
+                  setAnswers(nextAnswers);
+                }}
+                disabled={typed.trim() === ''}
+              >
+                Kontrol et
+              </SentenceGamePrimaryButton>
+            </>
+          ) : (
+            <>
+              <span />
+              <SentenceGamePrimaryButton
+                onClick={() => {
+                  if (indexRef.current + 1 >= total) finishGame(answersRef.current);
+                  else goToIndex(indexRef.current + 1);
+                }}
+              >
+                Sonraki
+              </SentenceGamePrimaryButton>
+            </>
+          )
+        )}
+      >
+        <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-5 overflow-y-auto">
           <p className="max-w-xl break-words text-center text-lg font-semibold leading-relaxed text-slate-900">{current.turkish}</p>
           <textarea
             value={typed}
@@ -706,45 +833,34 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
               <SpeakButton text={current.finnish} language="fi" label="Fince cümleyi dinle" />
             </div>
           )}
-          {typedResult === null ? (
-            <button
-              type="button"
-              onClick={() => {
-                if (!current || typedResult !== null || typed.trim() === '') return;
-                const correct = normalizeTyped(typed) === normalizeTyped(current.finnish);
-                setTypedResult(correct);
-                answerAndAdvance(current.id, correct, correct ? AUTO_CONTINUE_MS : 0);
-              }}
-              disabled={typed.trim() === ''}
-              className="rounded-xl bg-blue-700 px-6 py-3 font-semibold text-white transition hover:bg-blue-800 disabled:opacity-40"
-            >
-              Kontrol et
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                if (index + 1 >= total) finishGame(answersRef.current);
-                else goToIndex(index + 1);
-              }}
-              className="rounded-xl bg-blue-700 px-6 py-3 font-semibold text-white transition hover:bg-blue-800"
-            >
-              Devam
-            </button>
-          )}
-          </div>
         </div>
-      </div>
+      </SentenceGameShell>
     );
   }
 
   // 10/11. Dinleme çifti oyunları: cümleler sırayla otomatik okunur.
   if (isListeningPairGame(gameId)) {
     return (
-      <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none">
-        <GameTopBar title={title} current={index + 1} total={total} onExit={onExit} />
-        <div className="native-game-content mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-hidden px-2 pb-16 pt-2 sm:px-4 sm:pb-20 sm:pt-3">
-          <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-6 overflow-y-auto">
+      <SentenceGameShell
+        title={title}
+        current={index + 1}
+        total={total}
+        onExit={onExit}
+        controls={(
+          <>
+            <SentenceGameBackButton onClick={() => goToIndex(Math.max(0, index - 1))} disabled={index === 0} />
+            <div className="flex items-center gap-2">
+              <SentenceGameSecondaryButton onClick={() => void speakPairSequence(current, gameId === 'sentence-listen-fi-tr')}>
+                <Volume2 className="h-4 w-4" /> Tekrar dinle
+              </SentenceGameSecondaryButton>
+              <SentenceGamePrimaryButton onClick={goNext}>
+                {index + 1 >= total ? 'Bitir' : 'Sonraki'}
+              </SentenceGamePrimaryButton>
+            </div>
+          </>
+        )}
+      >
+        <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-6 overflow-y-auto">
           {isSpeakingPair && <p className="text-sm font-semibold text-blue-700">Okunuyor...</p>}
           <div className="w-full max-w-xl rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-sm">
             <p className="break-words text-lg font-semibold leading-relaxed text-slate-900">
@@ -754,46 +870,16 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
               {gameId === 'sentence-listen-fi-tr' ? current.turkish : current.finnish}
             </p>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={() => goToIndex(Math.max(0, index - 1))}
-              disabled={index === 0}
-              className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
-            >
-              Önceki
-            </button>
-            <button
-              type="button"
-              onClick={() => void speakPairSequence(current, gameId === 'sentence-listen-fi-tr')}
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2.5 font-semibold text-white transition hover:bg-blue-800"
-            >
-              <Volume2 className="h-5 w-5" /> Tekrar dinle
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (index + 1 >= total) finishGame(answersRef.current);
-                else goToIndex(index + 1);
-              }}
-              className="rounded-xl bg-blue-700 px-5 py-2.5 font-semibold text-white transition hover:bg-blue-800"
-            >
-              {index + 1 >= total ? 'Bitir' : 'Sonraki'}
-            </button>
-          </div>
-          </div>
         </div>
-      </div>
+      </SentenceGameShell>
     );
   }
 
   // 2/3/5. Seçmeli sorular.
   if (choiceQuestion) {
     return (
-      <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none">
-        <GameTopBar title={title} current={index + 1} total={total} onExit={onExit} />
-        <div className="native-game-content mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-hidden px-2 pb-16 pt-2 sm:px-4 sm:pb-20 sm:pt-3">
-          <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-6 overflow-y-auto">
+      <SentenceGameShell title={title} current={index + 1} total={total} onExit={onExit}>
+        <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-6 overflow-y-auto">
           {choiceQuestion.speakPrompt && (
             <button
               type="button"
@@ -839,9 +925,8 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
               );
             })}
           </div>
-          </div>
         </div>
-      </div>
+      </SentenceGameShell>
     );
   }
 
