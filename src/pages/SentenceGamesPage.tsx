@@ -2,9 +2,12 @@ import { useCallback, useMemo, useState } from 'react';
 import { Check, ChevronDown, Heart, SlidersHorizontal, XCircle } from 'lucide-react';
 import SentenceGameSession from '@/components/games/sentences/SentenceGameSession';
 import SentenceGameFilterFields from '@/components/games/sentences/SentenceGameFilterFields';
+import SentenceListeningSettingsPanel from '@/components/games/sentences/SentenceListeningSettingsPanel';
 import LearningBattery from '@/components/LearningBattery';
 import { useBackLayer } from '@/hooks/useBackLayer';
 import { useSentenceGameSettings } from '@/hooks/useSentenceGameSettings';
+import { useStoredState } from '@/hooks/useStoredState';
+import { DEFAULT_SENTENCE_LISTENING_SETTINGS, type SentenceListeningSettings } from '@/lib/sentenceListening';
 import { useSentences } from '@/contexts/SentenceContext';
 import { useAppHeader } from '@/contexts/AppHeaderContext';
 import {
@@ -56,9 +59,17 @@ export default function SentenceGamesPage() {
   const { sentences, sentenceLists } = useSentences();
   const { config, updateConfig } = useSentenceGameSettings();
   const [showFilterSettings, setShowFilterSettings] = useState(false);
+  const [showListeningSettings, setShowListeningSettings] = useState(false);
   const [activeGame, setActiveGame] = useState<ActiveGame | null>(null);
+  const [sentenceListeningSettings, setSentenceListeningSettings] = useStoredState<SentenceListeningSettings>(
+    'sanamessut.sentenceListeningSettings',
+    DEFAULT_SENTENCE_LISTENING_SETTINGS,
+  );
 
-  useBackLayer(showFilterSettings, () => setShowFilterSettings(false));
+  useBackLayer(showFilterSettings || showListeningSettings, () => {
+    setShowFilterSettings(false);
+    setShowListeningSettings(false);
+  });
 
   const exitToList = useCallback(() => setActiveGame(null), []);
 
@@ -133,6 +144,7 @@ export default function SentenceGamesPage() {
           gameId={activeGame.gameId}
           title={title}
           sentences={activeGame.sentences}
+          listeningSettings={sentenceListeningSettings}
           onExit={exitToList}
           onRetryWrong={retryWrong}
           onNext={hasNextGame ? () => startNextGame(activeGame.gameId) : undefined}
@@ -161,6 +173,25 @@ export default function SentenceGamesPage() {
         <p className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-800">
           Oynamak için cümleler gerekli. Cümleler sekmesinden liste seçip cümle ekleyin.
         </p>
+      )}
+
+      <button
+        type="button"
+        onClick={() => setShowListeningSettings((open) => !open)}
+        aria-expanded={showListeningSettings}
+        aria-label="Cümle dinleme ayarlarını aç"
+        className="relative inline-flex min-h-12 w-full items-center justify-center gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-2 text-center text-blue-900 shadow-sm transition hover:bg-blue-100"
+      >
+        <SlidersHorizontal className="absolute left-4 h-5 w-5 text-blue-700" />
+        <span className="text-sm font-bold">Cümle Dinleme Ayarları</span>
+        <ChevronDown className={`h-5 w-5 transition ${showListeningSettings ? 'rotate-180' : ''}`} />
+      </button>
+
+      {showListeningSettings && (
+        <SentenceListeningSettingsPanel
+          settings={sentenceListeningSettings}
+          onChange={setSentenceListeningSettings}
+        />
       )}
 
       <button

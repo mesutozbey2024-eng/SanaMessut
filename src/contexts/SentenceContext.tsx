@@ -380,13 +380,20 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
 
   const updateSentenceRow = useCallback(
     async (id: string, patch: Partial<Sentence>) => {
+      const previous = sentencesRef.current.find((s) => s.id === id) ?? null;
       const updated = patchSentence(id, patch);
       const payload = { ...patch, updated_at: new Date().toISOString() };
       try {
         const { error } = await supabase.from('sentences').update(payload).eq('id', id);
         if (error) throw error;
       } catch (error) {
-        if (isConnectionError(error)) queueMutation('sentence', 'update', id, payload);
+        if (isConnectionError(error)) {
+          queueMutation('sentence', 'update', id, payload);
+        } else {
+          // Bağlantı hatası değilse iyimser yerel değişikliği geri al ve hatayı yükselt.
+          if (previous) patchSentence(id, previous);
+          throw error;
+        }
       }
       return updated;
     },

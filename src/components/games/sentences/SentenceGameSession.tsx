@@ -11,6 +11,7 @@ import SentenceGameShell, {
   SentenceGameSecondaryButton,
 } from '@/components/games/sentences/SentenceGameShell';
 import { useKeepAliveAudio } from '@/hooks/useKeepAliveAudio';
+import type { SentenceListeningSettings } from '@/lib/sentenceListening';
 import { useBackLayer } from '@/hooks/useBackLayer';
 import { useSentences } from '@/contexts/SentenceContext';
 import { shuffle } from '@/lib/random';
@@ -37,6 +38,7 @@ export interface SentenceAnswer {
 
 interface SentenceGameSessionProps extends SentenceGameProps {
   onRetryWrong: (ids: string[]) => void;
+  listeningSettings?: SentenceListeningSettings;
 }
 
 
@@ -139,7 +141,19 @@ function normalizeTyped(text: string): string {
   return text.trim().toLocaleLowerCase('fi-FI').replace(/\s+/g, ' ').replace(/[.,!?;:]+$/g, '');
 }
 
-export default function SentenceGameSession({ gameId, title, sentences, onExit, onNext, onRetryWrong }: SentenceGameSessionProps) {
+export default function SentenceGameSession({ gameId, title, sentences, onExit, onNext, onRetryWrong, listeningSettings }: SentenceGameSessionProps) {
+  // Dinleme oyunlarında bağımsız cümle dinleme ayarları kullanılır; tanımsızsa makul varsayılanlar geçerlidir.
+  const listening = useMemo<SentenceListeningSettings>(() => listeningSettings ?? {
+    fiTrOrder: 'fi_tr',
+    trFiOrder: 'tr_fi',
+    repeatCount: 1,
+    languageGapSeconds: 0,
+    pauseSeconds: 2,
+    autoplay: true,
+    rate: 0.9,
+    fiVoiceURI: null,
+    trVoiceURI: null,
+  }, [listeningSettings]);
   const { toggleSentenceFavorite, updateSentenceStatus, recordSentenceAnswers, recordSentenceGameCompletion } = useSentences();
   const keepAlive = useKeepAliveAudio(isListeningPairGame(gameId));
 
@@ -327,7 +341,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
       setOrderResult(null);
       if (gameId === 'sentence-listen-order-words') {
         keepAlive();
-        void speakWithPreferredEngine(current.finnish, { language: 'fi', rate: 0.9, voiceURI: null });
+        void speakWithPreferredEngine(current.finnish, { language: 'fi', rate: listening.rate, voiceURI: listening.fiVoiceURI });
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -345,13 +359,21 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
     const second = fiFirst ? sentence.turkish : sentence.finnish;
     const firstLang = fiFirst ? 'fi' : 'tr';
     const secondLang = fiFirst ? 'tr' : 'fi';
-    const firstOk = await speakWithPreferredEngine(first, { language: firstLang, rate: 0.9, voiceURI: null });
+    const firstOk = await speakWithPreferredEngine(first, {
+      language: firstLang,
+      rate: listening.rate,
+      voiceURI: firstLang === 'fi' ? listening.fiVoiceURI : listening.trVoiceURI,
+    });
     if (firstOk) {
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      await speakWithPreferredEngine(second, { language: secondLang, rate: 0.9, voiceURI: null });
+      await new Promise((resolve) => setTimeout(resolve, Math.max(400, listening.languageGapSeconds * 1000)));
+      await speakWithPreferredEngine(second, {
+        language: secondLang,
+        rate: listening.rate,
+        voiceURI: secondLang === 'fi' ? listening.fiVoiceURI : listening.trVoiceURI,
+      });
     }
     setIsSpeakingPair(false);
-  }, []);
+  }, [listening]);
 
   // Dinleme çifti oyunları: her cümle otomatik okunur.
   useEffect(() => {
@@ -718,7 +740,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
           {gameId === 'sentence-listen-order-words' && (
             <button
               type="button"
-              onClick={() => void speakWithPreferredEngine(current.finnish, { language: 'fi', rate: 0.9, voiceURI: null })}
+              onClick={() => void speakWithPreferredEngine(current.finnish, { language: 'fi', rate: listening.rate, voiceURI: listening.fiVoiceURI })}
               className="inline-flex items-center gap-2 rounded-2xl bg-blue-700 px-6 py-3 font-semibold text-white transition hover:bg-blue-800"
             >
               <Volume2 className="h-5 w-5" /> Cümleyi dinle
@@ -883,7 +905,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
           {choiceQuestion.speakPrompt && (
             <button
               type="button"
-              onClick={() => void speakWithPreferredEngine(choiceQuestion.prompt, { language: 'fi', rate: 0.9, voiceURI: null })}
+              onClick={() => void speakWithPreferredEngine(choiceQuestion.prompt, { language: 'fi', rate: listening.rate, voiceURI: listening.fiVoiceURI })}
               className="inline-flex items-center gap-2 rounded-2xl bg-blue-700 px-6 py-3 font-semibold text-white transition hover:bg-blue-800"
             >
               <Volume2 className="h-5 w-5" /> Cümleyi dinle
