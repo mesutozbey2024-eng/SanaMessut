@@ -100,7 +100,7 @@ export default function SentenceImagePicker({ finnish, turkish, onPick, onClose 
         )}
 
         {sourceId === 'google_ai_mode' && (
-          <GoogleAiModePanel finnish={finnish} turkish={turkish} draft={draft} onChange={setDraft} />
+          <GoogleAiModePanel finnish={finnish} turkish={turkish} draft={draft} onChange={setDraft} sentenceMode />
         )}
         {sourceId === 'upload' && (
           <div className="space-y-4">

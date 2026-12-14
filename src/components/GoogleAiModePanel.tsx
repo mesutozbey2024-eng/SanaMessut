@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, RotateCcw } from 'lucide-react';
 import ImageField, { type ImageDraft } from '@/components/ImageField';
-import { buildImagePrompt } from '@/lib/imageSources';
+import { buildImagePrompt, buildSentenceImagePrompt } from '@/lib/imageSources';
 import { GOOGLE_AI_MODE_SEARCH_URL } from '@/lib/googleAiMode';
 
 interface GoogleAiModePanelProps {
@@ -9,10 +9,11 @@ interface GoogleAiModePanelProps {
   turkish: string;
   draft: ImageDraft;
   onChange: (draft: ImageDraft) => void;
+  sentenceMode?: boolean;
 }
 
-export default function GoogleAiModePanel({ finnish, turkish, draft, onChange }: GoogleAiModePanelProps) {
-  const defaultPrompt = buildImagePrompt(finnish, turkish);
+export default function GoogleAiModePanel({ finnish, turkish, draft, onChange, sentenceMode = false }: GoogleAiModePanelProps) {
+  const defaultPrompt = sentenceMode ? buildSentenceImagePrompt(finnish, turkish) : buildImagePrompt(finnish, turkish);
   const [prompt, setPrompt] = useState(defaultPrompt);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -37,8 +38,9 @@ export default function GoogleAiModePanel({ finnish, turkish, draft, onChange }:
     <div className="space-y-5">
       <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-4">
         <p className="text-sm leading-relaxed text-slate-700">
-          Aşağıdaki Türkçe komutu Google AI Mode'da kullanarak görseli oluşturun, bilgisayarınıza veya telefonunuza indirin ve
-          "Kendi görselim" ile buraya yükleyin.
+          {sentenceMode
+            ? 'Aşağıdaki komutu Google AI Mode\'da kullanarak cümlenin anlattığı sahneyi oluşturun, bilgisayarınıza veya telefonunuza indirin ve "Kendi görselim" ile buraya yükleyin.'
+            : 'Aşağıdaki Türkçe komutu Google AI Mode\'da kullanarak görseli oluşturun, bilgisayarınıza veya telefonunuza indirin ve "Kendi görselim" ile buraya yükleyin.'}
         </p>
         <p className="text-xs leading-relaxed text-slate-500">
           Google AI Mode için Google hesabınız gerekebilir. Kullanım sınırları Google tarafından belirlenir.

@@ -21,7 +21,7 @@ import {
   type OfflineMutationOperation,
   type QueuedOfflineMutation,
 } from '@/lib/offlineStore';
-import { orderSentenceLists, type SentenceListSortMode } from '@/lib/sentenceSort';
+import { orderSentenceLists } from '@/lib/sentenceSort';
 
 function isConnectionError(error: unknown): boolean {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
