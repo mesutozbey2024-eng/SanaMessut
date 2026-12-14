@@ -1,4 +1,4 @@
-import type { GameProgressEntry, GameProgressMap, ImageSource } from '@/lib/vocabulary';
+import type { ImageSource } from '@/lib/vocabulary';
 
 export type SentenceLearningStatus = 'not_studied' | 'learned' | 'review';
 
@@ -163,13 +163,15 @@ export function getSentenceQuizPatch(
   const completed = sentence.completed_game_types.includes(gameId)
     ? sentence.completed_game_types
     : [...sentence.completed_game_types, gameId];
+  const nextStatus = nextSentenceStatus({ ...sentence, game_progress: progress });
+  const becameLearned = nextStatus === 'learned' && sentence.learning_status !== 'learned';
   return {
     correct_count: sentence.correct_count + (correct ? 1 : 0),
     wrong_count: sentence.wrong_count + (correct ? 0 : 1),
     last_studied_at: nowIso,
-    learned_at: sentence.learned_at,
-    review_count: sentence.review_count,
-    learning_status: nextSentenceStatus({ ...sentence, game_progress: progress }),
+    learned_at: becameLearned ? (sentence.learned_at ?? nowIso) : sentence.learned_at,
+    review_count: becameLearned && sentence.learning_status === 'review' ? sentence.review_count + 1 : sentence.review_count,
+    learning_status: nextStatus,
     learning_status_manual: sentence.learning_status_manual,
     completed_game_types: completed,
     game_progress: progress,
@@ -182,13 +184,15 @@ export function getSentenceGameCompletionPatch(sentence: Sentence, gameId: Sente
   const completed = sentence.completed_game_types.includes(gameId)
     ? sentence.completed_game_types
     : [...sentence.completed_game_types, gameId];
+  const nextStatus = nextSentenceStatus({ ...sentence, game_progress: progress });
+  const becameLearned = nextStatus === 'learned' && sentence.learning_status !== 'learned';
   return {
     correct_count: sentence.correct_count,
     wrong_count: sentence.wrong_count,
     last_studied_at: nowIso,
-    learned_at: sentence.learned_at,
-    review_count: sentence.review_count,
-    learning_status: nextSentenceStatus({ ...sentence, game_progress: progress }),
+    learned_at: becameLearned ? (sentence.learned_at ?? nowIso) : sentence.learned_at,
+    review_count: becameLearned && sentence.learning_status === 'review' ? sentence.review_count + 1 : sentence.review_count,
+    learning_status: nextStatus,
     learning_status_manual: sentence.learning_status_manual,
     completed_game_types: completed,
     game_progress: progress,
@@ -267,6 +271,17 @@ export function getSentenceProgress(sentences: Sentence[]): SentenceLearningProg
     learned: sentences.filter((s) => s.learning_status === 'learned').length,
     review: sentences.filter((s) => s.learning_status === 'review').length,
     wrong: sentences.filter((s) => SENTENCE_GAME_IDS.some((id) => isSentenceGameWrong(s, id))).length,
+    total: sentences.length,
+  };
+}
+
+// Oyun bazlı ilerleme: her oyunun ilerlemesi yalnızca kendi oyun kaydına göre hesaplanır
+// (kelime tarafındaki getGameProgress(pool, gameId) yaklaşımının cümle karşılığı).
+export function getSentenceGameProgress(sentences: Sentence[], gameId: SentenceGameId): SentenceLearningProgress {
+  return {
+    learned: sentences.filter((s) => isSentenceGameMastered(s, gameId)).length,
+    review: 0,
+    wrong: sentences.filter((s) => isSentenceGameWrong(s, gameId)).length,
     total: sentences.length,
   };
 }

@@ -28,6 +28,13 @@ export async function uploadWordImage(userId: string, file: File): Promise<strin
   return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 }
 
+// Cümle görselleri aynı bucket'ın sentences/ klasörüne yüklenir; kelime
+// görsel yükleme fonksiyonuna bağımlılığı yoktur.
 export async function uploadSentenceImage(userId: string, file: File): Promise<string> {
-  return uploadWordImage(userId, file);
+  const path = `sentences/${userId}/${crypto.randomUUID()}.${EXTENSIONS[file.type]}`;
+  const { error } = await supabase.storage
+    .from(BUCKET)
+    .upload(path, file, { contentType: file.type, cacheControl: '3600' });
+  if (error) throw error;
+  return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 }

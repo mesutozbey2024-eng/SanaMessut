@@ -38,7 +38,7 @@ export interface SentenceImportStatusCounts {
 }
 
 // Sentences may contain commas, periods, dashes and colons, so they must never
-// run through the word splitter: only tab and pipe are treated as separators.
+// run through the word splitter: only tab and pipe are treated as plain separators.
 const SENTENCE_DELIMITERS = /[\t|]/;
 
 const SENTENCE_HEADER_KEYWORDS = new Set([
@@ -46,7 +46,46 @@ const SENTENCE_HEADER_KEYWORDS = new Set([
   'turkish', 'tur', 'tr', 'türkçe', 'turkce', 'anlam', 'anlami', 'anlamı', 'türkçe anlamı',
 ]);
 
-function splitSentenceLine(line: string): string[] {
+// Uygulamanın kendi ürettiği CSV (noktalı virgül ayraçlı, tırnak içi virgül/noktalı
+// virgül/satır sonu destekli) tekrar içe aktarılabilmelidir.
+function parseCsvLine(line: string): string[] {
+  const cells: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    if (inQuotes) {
+      if (char === '"') {
+        if (line[i + 1] === '"') {
+          current += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        current += char;
+      }
+    } else if (char === '"') {
+      inQuotes = true;
+    } else if (char === ';') {
+      cells.push(current.trim());
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function looksLikeCsv(lines: string[]): boolean {
+  const sample = lines.slice(0, 5).map((line) => (line.match(/;/g) ?? []).length);
+  const total = sample.reduce((sum, count) => sum + count, 0);
+  return total >= sample.length; // her satırda en az bir noktalı virgül
+}
+
+function splitSentenceLine(line: string, isCsv: boolean): string[] {
+  if (isCsv) return parseCsvLine(line);
   const structured = line.split(SENTENCE_DELIMITERS);
   if (structured.length > 1) return structured.map((cell) => cell.trim());
   const spacedDash = line.search(/\s[-–—]\s/);
@@ -58,11 +97,12 @@ function splitSentenceLine(line: string): string[] {
 
 function parseSentenceLines(lines: string[]): SentenceParsedTable {
   if (lines.length === 0) return { headers: ['Fince cümle', 'Türkçe anlamı'], rows: [] };
-  const firstSplit = splitSentenceLine(lines[0]);
+  const isCsv = looksLikeCsv(lines);
+  const firstSplit = splitSentenceLine(lines[0], isCsv);
   const isHeaderLine = firstSplit.some((cell) => SENTENCE_HEADER_KEYWORDS.has(cell.toLocaleLowerCase('tr-TR')));
   return isHeaderLine
-    ? { headers: firstSplit, rows: lines.slice(1).map(splitSentenceLine) }
-    : { headers: ['Fince cümle', 'Türkçe anlamı'], rows: lines.map(splitSentenceLine) };
+    ? { headers: firstSplit, rows: lines.slice(1).map((line) => splitSentenceLine(line, isCsv)) }
+    : { headers: ['Fince cümle', 'Türkçe anlamı'], rows: lines.map((line) => splitSentenceLine(line, isCsv)) };
 }
 
 interface JsonSentenceEntry {

@@ -14,7 +14,7 @@ import {
   SENTENCE_GAME_DEFINITIONS,
   getNextSentenceGameDefinition,
 } from '@/lib/games/sentenceGameDefinitions';
-import { isSentenceGameWrong, getSentenceProgress, SENTENCE_LEARNING_STATUS_OPTIONS } from '@/lib/sentences';
+import { isSentenceGameWrong, getSentenceProgress, getSentenceGameProgress, SENTENCE_LEARNING_STATUS_OPTIONS } from '@/lib/sentences';
 import type { SentenceGameId } from '@/lib/sentences';
 import type { Sentence } from '@/lib/sentences';
 
@@ -213,15 +213,20 @@ export default function SentenceGamesPage() {
             aria-expanded={showFilterSettings}
             className="w-full space-y-1 text-center"
           >
-            {selectedLists.map((list) => (
-              <div key={list.id}>
-                <p className="truncate text-center text-lg font-extrabold text-slate-900">{list.name}</p>
-                <LearningBattery
-                  progress={getSentenceProgress(gameSentences)}
-                  label={`${list.name} ilerlemesi`}
-                />
-              </div>
-            ))}
+            {selectedLists.map((list) => {
+              const listSentences = list.id === '__all_sentences__'
+                ? sentences
+                : sentences.filter((sentence) => sentence.list_id === list.id);
+              return (
+                <div key={list.id}>
+                  <p className="truncate text-center text-lg font-extrabold text-slate-900">{list.name}</p>
+                  <LearningBattery
+                    progress={getSentenceProgress(listSentences)}
+                    label={`${list.name} ilerlemesi`}
+                  />
+                </div>
+              );
+            })}
             <ChevronDown className={`mx-auto h-5 w-5 text-slate-500 transition ${showFilterSettings ? 'rotate-180' : ''}`} aria-hidden="true" />
           </button>
           <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
@@ -296,7 +301,7 @@ export default function SentenceGamesPage() {
                   {game.title}
                 </span>
                 <span className="w-full">
-                  <LearningBattery progress={getSentenceProgress(pool)} label={`${game.title} ilerlemesi`} showCompletionCount />
+                  <LearningBattery progress={getSentenceGameProgress(pool, game.id)} label={`${game.title} ilerlemesi`} showCompletionCount />
                 </span>
                 {canPlay ? (
                   <span className="text-sm font-semibold text-blue-700">Oyna</span>
