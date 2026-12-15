@@ -746,7 +746,13 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
     async (rows: SentenceFormValues[], onProgress: (done: number) => void) => {
       const nowIso = new Date().toISOString();
       const existing = new Set(sentencesRef.current.filter((s) => s.deleted_at === null).map((s) => normalizeFinnishSentence(s.finnish)));
-      const toInsert = rows.filter((row) => !existing.has(normalizeFinnishSentence(row.finnish)));
+      // Aynı istek içindeki tekrarlar da ayıklanır; önizleme ile kayıt aynı mükerrer kuralını kullanır.
+      const toInsert = rows.filter((row) => {
+        const normalized = normalizeFinnishSentence(row.finnish);
+        if (existing.has(normalized)) return false;
+        existing.add(normalized);
+        return true;
+      });
       let inserted = 0;
       let errorMessage: string | null = null;
       const batchSize = 50;

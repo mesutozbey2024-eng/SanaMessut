@@ -1,9 +1,12 @@
 import {
   SENTENCE_FINNISH_MAX,
+  SENTENCE_FOCUS_MAX,
+  SENTENCE_NOTE_MAX,
   SENTENCE_TURKISH_MAX,
   normalizeFinnishSentence,
   type Sentence,
   type SentenceFormValues,
+  type SentenceList,
 } from '@/lib/sentences';
 
 export type SentenceImportFormat = 'txt' | 'csv' | 'json';
@@ -16,6 +19,9 @@ export interface SentenceParsedTable {
 export interface SentenceColumnMapping {
   finnish?: number;
   turkish?: number;
+  grammar_note?: number;
+  focus_expression?: number;
+  list?: number;
 }
 
 export interface SentenceImportDefaults {
@@ -44,6 +50,9 @@ const SENTENCE_DELIMITERS = /[\t|]/;
 const SENTENCE_HEADER_KEYWORDS = new Set([
   'finnish', 'fin', 'fi', 'fince', 'suomi', 'fince cümle', 'fince cumle',
   'turkish', 'tur', 'tr', 'türkçe', 'turkce', 'anlam', 'anlami', 'anlamı', 'türkçe anlamı',
+  'list', 'liste', 'cümle listesi', 'cumle listesi',
+  'grammar_note', 'grammar', 'dilbilgisi notu', 'dilbilgisi',
+  'focus_expression', 'focus', 'odak ifade',
 ]);
 
 // Dışa aktarımda elektronik tablo formül güvenliği için = + - @ \t \r ile başlayan
@@ -55,15 +64,37 @@ function stripFormulaApostrophe(cell: string): string {
 /**
  * Tüm CSV metnini tek geçişte ayrıştırır. Satır bazlı bölme YAPILMAZ:
  * tırnak içindeki gerçek satır sonları kayıt sınırı sayılmaz.
- * - Ayraç: noktalı virgül.
+ * - Ayraç içerikten değil, tırnak dışı ayraç sayımıyla otomatik bulunur:
+ *   noktalı virgül (uygulamanın dışa aktarma biçimi) ve virgül desteklenir.
  * - Tırnak içinde noktalı virgül, virgül ve satır sonu korunur.
  * - "" çift tırnak kaçışı desteklenir.
  * - CRLF ve LF satır sonları, UTF-8 BOM ve boş hücreler desteklenir.
  * - Kapanmamış tırnak ve tutarsız sütun sayısı hata olarak bildirilir.
  * - Hücre metinleri trim edilmez; yalnız formül güvenliği apostrofu geri alınır.
  */
+function detectCsvSeparator(text: string): string {
+  let inQuotes = false;
+  let semicolons = 0;
+  let commas = 0;
+  let scanned = 0;
+  for (let i = 0; i < text.length && scanned < 20000; i += 1) {
+    const char = text[i];
+    if (inQuotes) {
+      if (char === '"') inQuotes = false;
+      continue;
+    }
+    if (char === '"') inQuotes = true;
+    else if (char === ';') semicolons += 1;
+    else if (char === ',') commas += 1;
+    else if (char === '\n' && ++scanned > 0 && (semicolons > 0 || commas > 0) && scanned > 200) break;
+  }
+  // Eşitlikte noktalı virgül kazanır: uygulamanın dışa aktarma ayıracı odur.
+  return commas > semicolons ? ',' : ';';
+}
+
 export function parseSentenceCsv(rawText: string): SentenceParsedTable {
   const text = rawText.replace(/^\uFEFF/, '');
+  const separator = detectCsvSeparator(text);
   const records: string[][] = [];
   const cells: string[] = [];
   let current = '';
@@ -110,7 +141,7 @@ export function parseSentenceCsv(rawText: string): SentenceParsedTable {
       }
       continue;
     }
-    if (char === ';') {
+    if (char === separator) {
       pushCell();
       recordStarted = true;
       continue;
@@ -174,6 +205,7 @@ interface JsonSentenceEntry {
   turkish?: unknown;
   grammar_note?: unknown;
   focus_expression?: unknown;
+  list?: unknown;
 }
 
 function parseSentenceJson(text: string): SentenceParsedTable {
@@ -193,12 +225,13 @@ function parseSentenceJson(text: string): SentenceParsedTable {
     throw new Error('JSON bir cümle listesi içermiyor.');
   }
 
-  const headers = ['finnish', 'turkish', 'grammar_note', 'focus_expression'];
+  const headers = ['finnish', 'turkish', 'grammar_note', 'focus_expression', 'list'];
   const rows = entries.map((entry) => [
     typeof entry.finnish === 'string' ? entry.finnish : '',
     typeof entry.turkish === 'string' ? entry.turkish : '',
     typeof entry.grammar_note === 'string' ? entry.grammar_note : '',
     typeof entry.focus_expression === 'string' ? entry.focus_expression : '',
+    typeof entry.list === 'string' ? entry.list : '',
   ]);
   return { headers, rows };
 }
@@ -231,6 +264,21 @@ export function guessSentenceMapping(headers: string[]): SentenceColumnMapping {
   );
   if (turkishIndex !== -1) mapping.turkish = turkishIndex;
 
+  const grammarIndex = lowerHeaders.findIndex((header) =>
+    ['grammar_note', 'grammar', 'dilbilgisi notu', 'dilbilgisi'].includes(header),
+  );
+  if (grammarIndex !== -1) mapping.grammar_note = grammarIndex;
+
+  const focusIndex = lowerHeaders.findIndex((header) =>
+    ['focus_expression', 'focus', 'odak ifade'].includes(header),
+  );
+  if (focusIndex !== -1) mapping.focus_expression = focusIndex;
+
+  const listIndex = lowerHeaders.findIndex((header) =>
+    ['list', 'liste', 'cümle listesi', 'cumle listesi'].includes(header),
+  );
+  if (listIndex !== -1) mapping.list = listIndex;
+
   if (mapping.finnish === undefined && mapping.turkish === undefined) {
     if (headers.length >= 2) {
       mapping.finnish = 0;
@@ -243,10 +291,23 @@ export function guessSentenceMapping(headers: string[]): SentenceColumnMapping {
   return mapping;
 }
 
-function resolveListId(
+function resolveRowListId(
+  cells: string[],
+  mapping: SentenceColumnMapping,
   defaults: SentenceImportDefaults,
-): string | null {
-  return defaults.listId;
+  lists: SentenceList[],
+): { listId: string | null; issue: string | null } {
+  if (mapping.list !== undefined) {
+    const listName = (cells[mapping.list] ?? '').trim();
+    if (listName !== '') {
+      const lower = listName.toLocaleLowerCase('tr-TR');
+      const match = lists.find((list) => list.name.toLocaleLowerCase('tr-TR') === lower);
+      if (match) return { listId: match.id, issue: null };
+      return { listId: null, issue: `Liste bulunamadı: ${listName}` };
+    }
+  }
+  if (defaults.listId) return { listId: defaults.listId, issue: null };
+  return { listId: null, issue: 'Liste seçilmedi' };
 }
 
 export function buildSentenceImportPreview(
@@ -254,6 +315,7 @@ export function buildSentenceImportPreview(
   mapping: SentenceColumnMapping,
   defaults: SentenceImportDefaults,
   sentences: Sentence[],
+  lists: SentenceList[],
 ): SentenceImportPreviewRow[] {
   const seenFinnish = new Set<string>();
   const rows: SentenceImportPreviewRow[] = [];
@@ -264,11 +326,20 @@ export function buildSentenceImportPreview(
 
     const finnishRaw = mapping.finnish !== undefined ? (cells[mapping.finnish] ?? '').trim() : '';
     const turkishRaw = mapping.turkish !== undefined ? (cells[mapping.turkish] ?? '').trim() : '';
+    const grammarRaw = mapping.grammar_note !== undefined ? (cells[mapping.grammar_note] ?? '').trim() : '';
+    const focusRaw = mapping.focus_expression !== undefined ? (cells[mapping.focus_expression] ?? '').trim() : '';
 
     if (!finnishRaw) issues.push('Fince cümle boş');
     if (!turkishRaw) issues.push('Türkçe anlam boş');
     if (finnishRaw.length > SENTENCE_FINNISH_MAX) issues.push(`Fince cümle ${SENTENCE_FINNISH_MAX} karakteri aşıyor`);
     if (turkishRaw.length > SENTENCE_TURKISH_MAX) issues.push(`Türkçe anlam ${SENTENCE_TURKISH_MAX} karakteri aşıyor`);
+    if (grammarRaw.length > SENTENCE_NOTE_MAX) issues.push(`Dilbilgisi notu ${SENTENCE_NOTE_MAX} karakteri aşıyor`);
+    if (focusRaw.length > 0 && (focusRaw.length < 1 || focusRaw.length > SENTENCE_FOCUS_MAX)) {
+      issues.push(`Odak ifade ${SENTENCE_FOCUS_MAX} karakteri aşıyor`);
+    }
+
+    const listResolution = resolveRowListId(cells, mapping, defaults, lists);
+    if (listResolution.issue) issues.push(listResolution.issue);
 
     if (issues.length > 0) {
       rows.push({ recordNumber, status: 'invalid', values: null, issues });
@@ -285,9 +356,9 @@ export function buildSentenceImportPreview(
     const values: SentenceFormValues = {
       finnish: finnishRaw,
       turkish: turkishRaw,
-      list_id: resolveListId(defaults),
-      grammar_note: null,
-      focus_expression: null,
+      list_id: listResolution.listId,
+      grammar_note: grammarRaw === '' ? null : grammarRaw,
+      focus_expression: focusRaw === '' ? null : focusRaw,
       image_url: null,
       image_source: null,
       image_credit: null,

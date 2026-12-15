@@ -25,7 +25,7 @@ export const SENTENCE_EXPORT_FORMATS: { value: SentenceExportFormat; label: stri
   { value: 'csv', label: 'CSV', description: 'Noktalı virgülle ayrılmış tablo' },
   { value: 'docx', label: 'Word (DOCX)', description: 'Word ve Google Dokümanlar ile açılır' },
   { value: 'json', label: 'JSON', description: 'Başka uygulamalar için veri dosyası' },
-  { value: 'txt', label: 'TXT', description: 'Düz metin, her satırdan bir cümle' },
+  { value: 'txt', label: 'TXT', description: 'Düz metin, her satırdan bir cümle (yalnızca Fince ve Türkçe)' },
 ];
 
 export type SentenceExportSort = 'default' | 'asc' | 'desc';
@@ -91,7 +91,7 @@ function serializeSentenceTextFormat(
     const objects = table.rows.map((cells) => Object.fromEntries(fields.map((field, index) => [field, cells[index]])));
     return JSON.stringify(objects, null, 2);
   }
-  return table.rows.map((cells) => cells.filter((cell) => cell !== '').join(' | ')).join('\n');
+  return table.rows.map((cells) => cells.join(' | ')).join('\n');
 }
 
 const MIME_TYPES: Record<Exclude<SentenceExportFormat, 'pdf'>, string> = {
@@ -108,7 +108,12 @@ export async function createSentenceFileBlob(
   format: Exclude<SentenceExportFormat, 'pdf'>,
   lists: SentenceList[],
 ): Promise<Blob> {
-  const table = getSentenceExportTable(sentences, fields, lists);
+  // TXT satır tabanlıdır ve sütun konumlarını güvenle temsil edemez; yalnızca
+  // Fince ve Türkçe alanları dışa aktarılır (boş hücre filtresi yok, kaydırma olmaz).
+  const exportFields: SentenceExportField[] = format === 'txt'
+    ? fields.filter((field) => field === 'finnish' || field === 'turkish')
+    : fields;
+  const table = getSentenceExportTable(sentences, exportFields, lists);
   if (format === 'xlsx') {
     return new Blob([buildXlsxBytes(table.labels, table.rows)], { type: MIME_TYPES.xlsx });
   }
@@ -116,7 +121,7 @@ export async function createSentenceFileBlob(
     const { buildWordDocx } = await import('@/lib/docxExport');
     return buildWordDocx(table);
   }
-  return new Blob([serializeSentenceTextFormat(table, format, fields)], { type: MIME_TYPES[format] });
+  return new Blob([serializeSentenceTextFormat(table, format, exportFields)], { type: MIME_TYPES[format] });
 }
 
 export function downloadSentenceFile(blob: Blob, format: Exclude<SentenceExportFormat, 'pdf'>): void {

@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Plus, X } from 'lucide-react';
+import { FileText, Plus, Table2, Braces, X } from 'lucide-react';
 import Modal from '@/components/Modal';
 import GoogleAiSentencePanel from '@/components/GoogleAiSentencePanel';
 import GoogleAiSentenceTranslatePanel from '@/components/GoogleAiSentenceTranslatePanel';
@@ -42,6 +42,12 @@ const STATUS_LABELS = {
 const selectClass =
   'w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
 
+const FORMAT_OPTIONS: { value: SentenceImportFormat; label: string; icon: typeof Table2; hint: string }[] = [
+  { value: 'txt', label: 'Düz metin', icon: FileText, hint: 'Her satıra bir cümle çifti ( | veya sekme ayraçlı)' },
+  { value: 'csv', label: 'CSV', icon: Table2, hint: 'Noktalı virgül veya virgülle ayrılmış tablo' },
+  { value: 'json', label: 'JSON', icon: Braces, hint: 'Dizi veya { "sentences": [...] } yapısı' },
+];
+
 export default function SentenceImportModal({ onClose, defaultListId = null, onOpenSingleForm }: SentenceImportModalProps) {
   const { sentenceLists, sentences, insertSentences, addSentenceList } = useSentences();
   const [phase, setPhase] = useState<Phase>('pick');
@@ -54,14 +60,15 @@ export default function SentenceImportModal({ onClose, defaultListId = null, onO
   const [toInsertCount, setToInsertCount] = useState(0);
   const [result, setResult] = useState<{ inserted: number; errorMessage: string | null } | null>(null);
   const [excludedRecordNumbers, setExcludedRecordNumbers] = useState<Set<number>>(new Set());
+  const [previewFormat, setPreviewFormat] = useState<SentenceImportFormat>('txt');
   const [isCreatingList, setIsCreatingList] = useState(false);
   const [newListName, setNewListName] = useState('');
   const [listError, setListError] = useState<string | null>(null);
   const [isSavingList, setIsSavingList] = useState(false);
 
   const rows = useMemo(
-    () => (table ? buildSentenceImportPreview(table, mapping, defaults, sentences) : []),
-    [table, mapping, defaults, sentences],
+    () => (table ? buildSentenceImportPreview(table, mapping, defaults, sentences, sentenceLists) : []),
+    [table, mapping, defaults, sentences, sentenceLists],
   );
   const visibleRows = rows.filter((row) => !excludedRecordNumbers.has(row.recordNumber));
   const counts = countSentenceRowsByStatus(visibleRows);
@@ -85,9 +92,6 @@ export default function SentenceImportModal({ onClose, defaultListId = null, onO
       setPickError(error instanceof Error ? error.message : 'Metin okunamadı.');
     }
   };
-
-  const hasCsvSeparator = /;/.test(extractedText);
-  const previewFormat: SentenceImportFormat = hasCsvSeparator ? 'csv' : 'txt';
 
   const handleStart = async (previewRows: SentenceImportPreviewRow[]) => {
     const toInsert: SentenceFormValues[] = previewRows.flatMap((row) => (row.status === 'ready' && row.values ? [row.values] : []));
@@ -146,8 +150,30 @@ export default function SentenceImportModal({ onClose, defaultListId = null, onO
       {phase === 'pick' && (
         <div className="space-y-5">
           <div className="space-y-3">
+            <label className="block text-sm font-semibold text-slate-700">
+              Veri biçimi <span className="text-rose-600">*</span>
+            </label>
+            <div className="grid grid-cols-3 gap-3">
+              {FORMAT_OPTIONS.map(({ value, label, icon: Icon, hint }) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setPreviewFormat(value)}
+                  aria-pressed={previewFormat === value}
+                  className={`flex flex-col items-center gap-1 rounded-xl border px-3 py-3 text-sm font-semibold transition ${
+                    previewFormat === value
+                      ? 'border-blue-600 bg-blue-50 text-blue-900 shadow-sm'
+                      : 'border-slate-300 bg-white text-slate-600 hover:border-blue-300'
+                  }`}
+                >
+                  <Icon className="h-5 w-5" aria-hidden="true" />
+                  {label}
+                  <span className="text-center text-xs font-normal leading-snug text-slate-500">{hint}</span>
+                </button>
+              ))}
+            </div>
             <label htmlFor="sentence-list-input" className="block text-sm font-semibold text-slate-700">
-              Fince cümle | Türkçe anlamı listesi
+              {previewFormat === 'json' ? 'JSON içeriği' : 'Fince cümle | Türkçe anlamı listesi'}
             </label>
             <textarea
               id="sentence-list-input"
@@ -158,7 +184,11 @@ export default function SentenceImportModal({ onClose, defaultListId = null, onO
               className="min-h-64 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 font-mono text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
             />
             <p className="text-xs leading-relaxed text-slate-500">
-              Her satıra bir cümle çifti yazın. Ayırıcı olarak dikey çizgi ( | ) veya sekme boşluğu kullanın. Cümleler içindeki virgül, nokta, tire ve iki nokta işaretleri sorunsuz korunur.
+              {previewFormat === 'csv'
+                ? 'CSV içeriğinizi yapıştırın. Ayraç (noktalı virgül veya virgül) içerikten otomatik bulunur; tırnak içindeki virgül, noktalı virgül ve satır sonları korunur.'
+                : previewFormat === 'json'
+                  ? 'JSON içeriğinizi yapıştırın. finnish, turkish, grammar_note, focus_expression ve list alanları okunur.'
+                  : 'Her satıra bir cümle çifti yazın. Ayırıcı olarak dikey çizgi ( | ) veya sekme boşluğu kullanın.'}
             </p>
             <div className="flex w-full gap-3">
               <GoogleAiSentencePanel />
@@ -206,30 +236,43 @@ export default function SentenceImportModal({ onClose, defaultListId = null, onO
           <section className="space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">1. Sütunları eşleştirin</h3>
             <div className="grid gap-3 sm:grid-cols-2">
-              {(['finnish', 'turkish'] as const).map((target) => (
-                <label key={target} className="block space-y-1.5">
-                  <span className="text-sm font-semibold text-slate-700">
-                    {target === 'finnish' ? 'Fince cümle' : 'Türkçe anlamı'}
-                    <span className="text-rose-600"> *</span>
-                  </span>
-                  <select
-                    className={selectClass}
-                    value={mapping[target] === undefined ? '' : String(mapping[target])}
-                    onChange={(event) => setColumn(target, event.target.value)}
-                  >
-                    <option value="">Bu bilgi yok</option>
-                    {table.headers.map((header, index) => (
-                      <option key={index} value={index}>
-                        {header.trim() || `Sütun ${index + 1}`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
+              {(['finnish', 'turkish', 'grammar_note', 'focus_expression', 'list'] as const).map((target) => {
+                const labels: Record<typeof target, string> = {
+                  finnish: 'Fince cümle',
+                  turkish: 'Türkçe anlamı',
+                  grammar_note: 'Dilbilgisi notu',
+                  focus_expression: 'Odak ifade',
+                  list: 'Cümle listesi (dosyadan)',
+                };
+                const required = target === 'finnish' || target === 'turkish';
+                return (
+                  <label key={target} className="block space-y-1.5">
+                    <span className="text-sm font-semibold text-slate-700">
+                      {labels[target]}
+                      {required && <span className="text-rose-600"> *</span>}
+                    </span>
+                    <select
+                      className={selectClass}
+                      value={mapping[target] === undefined ? '' : String(mapping[target])}
+                      onChange={(event) => setColumn(target, event.target.value)}
+                    >
+                      <option value="">Bu bilgi yok</option>
+                      {table.headers.map((header, index) => (
+                        <option key={index} value={index}>
+                          {header.trim() || `Sütun ${index + 1}`}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                );
+              })}
             </div>
 
             <label className="block space-y-1.5">
-              <span className="text-sm font-semibold text-slate-700">Cümle listesi <span className="text-rose-600">*</span></span>
+              <span className="text-sm font-semibold text-slate-700">
+                {mapping.list !== undefined ? 'Liste bulunamayan satırlar için liste' : 'Cümle listesi'}
+                {mapping.list === undefined && <span className="text-rose-600"> *</span>}
+              </span>
               <select
                 className={`${selectClass} ${hasMissingList ? 'border-rose-500 ring-2 ring-rose-100 focus:border-rose-500 focus:ring-rose-100' : ''}`}
                 value={defaults.listId ?? ''}
@@ -240,7 +283,13 @@ export default function SentenceImportModal({ onClose, defaultListId = null, onO
                   <option key={list.id} value={list.id}>{list.name}</option>
                 ))}
               </select>
-              {hasMissingList && <span className="block text-xs font-semibold text-rose-700">Liste seçilmedi. Lütfen bir cümle listesi seçin.</span>}
+              {hasMissingList && (
+                <span className="block text-xs font-semibold text-rose-700">
+                  {mapping.list !== undefined
+                    ? 'Bazı satırlarda liste adı boş veya eşleşen liste bulunamadı. Bir varsayılan liste seçin ya da bu satırları çıkarın.'
+                    : 'Liste seçilmedi. Lütfen bir cümle listesi seçin.'}
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => { setListError(null); setIsCreatingList(true); }}
