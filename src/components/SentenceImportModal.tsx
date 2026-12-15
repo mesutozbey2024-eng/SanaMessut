@@ -286,7 +286,7 @@ export default function SentenceImportModal({ onClose, defaultListId = null, onO
               {hasMissingList && (
                 <span className="block text-xs font-semibold text-rose-700">
                   {mapping.list !== undefined
-                    ? 'Bazı satırlarda liste adı boş veya eşleşen liste bulunamadı. Bir varsayılan liste seçin ya da bu satırları çıkarın.'
+                    ? 'Bazı satırlarda liste adı boş (bunlar için varsayılan liste kullanılır) veya listede olmayan bir ad var. Eşleşmeyen satırları çıkarın ya da "Yeni Liste Ekle" ile o adla liste oluşturun.'
                     : 'Liste seçilmedi. Lütfen bir cümle listesi seçin.'}
                 </span>
               )}
