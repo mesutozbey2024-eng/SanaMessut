@@ -347,10 +347,6 @@ export function buildSentenceImportPreview(
     }
 
     const normalizedFinnish = normalizeFinnishSentence(finnishRaw);
-    if (seenFinnish.has(normalizedFinnish)) {
-      rows.push({ recordNumber, status: 'invalid', values: null, issues: ['Bu cümle dosyada tekrar ediyor'] });
-      return;
-    }
     seenFinnish.add(normalizedFinnish);
 
     const values: SentenceFormValues = {
@@ -363,6 +359,22 @@ export function buildSentenceImportPreview(
       image_source: null,
       image_credit: null,
     };
+
+    // Dosya içi tekrar: bu kayıttan önce aynı normalleştirilmiş Fince ile
+    // işlenen (geçerli) bir satır varsa mükerrer sayılır.
+    const inFileFirst = rows.find(
+      (row) => row.values && row.recordNumber !== recordNumber
+        && normalizeFinnishSentence(row.values.finnish) === normalizedFinnish,
+    );
+    if (inFileFirst) {
+      rows.push({
+        recordNumber,
+        status: 'duplicate',
+        values,
+        issues: ['Bu cümle dosyada tekrar ediyor', `İlk hâli: ${inFileFirst.values.finnish} - ${inFileFirst.values.turkish}`],
+      });
+      return;
+    }
 
     const existing = sentences.find((sentence) => normalizeFinnishSentence(sentence.finnish) === normalizedFinnish);
     if (existing) {
