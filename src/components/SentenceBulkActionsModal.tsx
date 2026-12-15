@@ -25,7 +25,7 @@ interface SentenceBulkActionsModalProps {
 }
 
 export default function SentenceBulkActionsModal({ selected, onClose, onDone, onPermanentlyDelete }: SentenceBulkActionsModalProps) {
-  const { sentenceLists, sentences, addSentenceList, copySentences, replaceSentences, deleteSentence, updateSentenceStatus } = useSentences();
+  const { sentenceLists, sentences, saveSentence, addSentenceList, copySentences, replaceSentences, deleteSentence, updateSentenceStatus } = useSentences();
   const sourceListIds = new Set(selected.map((sentence) => sentence.list_id ?? NO_LIST));
   const selectableLists = sentenceLists.filter((list) => !sourceListIds.has(list.id));
 
