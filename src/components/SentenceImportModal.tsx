@@ -13,6 +13,7 @@ import {
   parseSentenceImportFile,
   type SentenceColumnMapping,
   type SentenceImportDefaults,
+  type SentenceImportFormat,
   type SentenceImportPreviewRow,
   type SentenceParsedTable,
 } from '@/lib/sentenceImport';
@@ -79,11 +80,14 @@ export default function SentenceImportModal({ onClose, defaultListId = null, onO
   const handlePreview = () => {
     setPickError(null);
     try {
-      loadParsedTable(parseSentenceImportFile(extractedText, 'txt'));
+      loadParsedTable(parseSentenceImportFile(extractedText, previewFormat));
     } catch (error) {
       setPickError(error instanceof Error ? error.message : 'Metin okunamadı.');
     }
   };
+
+  const hasCsvSeparator = /;/.test(extractedText);
+  const previewFormat: SentenceImportFormat = hasCsvSeparator ? 'csv' : 'txt';
 
   const handleStart = async (previewRows: SentenceImportPreviewRow[]) => {
     const toInsert: SentenceFormValues[] = previewRows.flatMap((row) => (row.status === 'ready' && row.values ? [row.values] : []));

@@ -69,6 +69,10 @@ export function getSentenceExportTable(
   };
 }
 
+// Formül güvenliği: elektronik tablolarda = + - @ \t \r ile başlayan hücreler
+// komut gibi çalışmasın diye önlerine apostrof konur. İçe aktarımda
+// stripFormulaApostrophe (sentenceImport.ts) bu işareti geri kaldırdığı için
+// uygulama dışı→içe aktarma döngüsünde metinler birebir korunur.
 function csvCell(value: string): string {
   const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
   return /[";\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;

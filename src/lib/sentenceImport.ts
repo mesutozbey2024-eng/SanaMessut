@@ -46,17 +46,49 @@ const SENTENCE_HEADER_KEYWORDS = new Set([
   'turkish', 'tur', 'tr', 'türkçe', 'turkce', 'anlam', 'anlami', 'anlamı', 'türkçe anlamı',
 ]);
 
-// Uygulamanın kendi ürettiği CSV (noktalı virgül ayraçlı, tırnak içi virgül/noktalı
-// virgül/satır sonu destekli) tekrar içe aktarılabilmelidir.
-function parseCsvLine(line: string): string[] {
+// Dışa aktarımda elektronik tablo formül güvenliği için = + - @ \t \r ile başlayan
+// hücrelerin önüne apostrof eklenir; içe aktarımda bu işaret geri kaldılır.
+function stripFormulaApostrophe(cell: string): string {
+  return /^'(?=[=+\-@\t\r])/.test(cell) ? cell.slice(1) : cell;
+}
+
+/**
+ * Tüm CSV metnini tek geçişte ayrıştırır. Satır bazlı bölme YAPILMAZ:
+ * tırnak içindeki gerçek satır sonları kayıt sınırı sayılmaz.
+ * - Ayraç: noktalı virgül.
+ * - Tırnak içinde noktalı virgül, virgül ve satır sonu korunur.
+ * - "" çift tırnak kaçışı desteklenir.
+ * - CRLF ve LF satır sonları, UTF-8 BOM ve boş hücreler desteklenir.
+ * - Kapanmamış tırnak ve tutarsız sütun sayısı hata olarak bildirilir.
+ * - Hücre metinleri trim edilmez; yalnız formül güvenliği apostrofu geri alınır.
+ */
+export function parseSentenceCsv(rawText: string): SentenceParsedTable {
+  const text = rawText.replace(/^\uFEFF/, '');
+  const records: string[][] = [];
   const cells: string[] = [];
   let current = '';
   let inQuotes = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const char = line[i];
+  let recordStarted = false;
+
+  const pushCell = () => {
+    cells.push(stripFormulaApostrophe(current));
+    current = '';
+  };
+  const pushRecord = () => {
+    pushCell();
+    const record = cells.slice();
+    cells.length = 0;
+    recordStarted = false;
+    // Tamamen boş satırlar (yalnız boşluk dahil) kayıt sayılmaz.
+    if (record.every((cell) => cell.trim() === '')) return;
+    records.push(record);
+  };
+
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
     if (inQuotes) {
       if (char === '"') {
-        if (line[i + 1] === '"') {
+        if (text[i + 1] === '"') {
           current += '"';
           i += 1;
         } else {
@@ -65,27 +97,60 @@ function parseCsvLine(line: string): string[] {
       } else {
         current += char;
       }
-    } else if (char === '"') {
-      inQuotes = true;
-    } else if (char === ';') {
-      cells.push(current.trim());
-      current = '';
-    } else {
-      current += char;
+      continue;
+    }
+    if (char === '"') {
+      if (current === '') {
+        inQuotes = true;
+        recordStarted = true;
+      } else {
+        // Tırnak işareti hücre ortasında geçmiş: olduğu gibi korunur.
+        current += char;
+        recordStarted = true;
+      }
+      continue;
+    }
+    if (char === ';') {
+      pushCell();
+      recordStarted = true;
+      continue;
+    }
+    if (char === '\r' || char === '\n') {
+      if (char === '\r' && text[i + 1] === '\n') i += 1;
+      pushRecord();
+      continue;
+    }
+    current += char;
+    recordStarted = true;
+  }
+
+  if (inQuotes) {
+    throw new Error('CSV dosyası bozuk: kapanmamış tırnak işareti var. Tırnak içi metinleri kontrol edin.');
+  }
+  if (recordStarted || cells.length > 0) pushRecord();
+
+  if (records.length > 0) {
+    const expected = records[0].length;
+    const mismatchIndex = records.findIndex((record) => record.length !== expected);
+    if (mismatchIndex !== -1) {
+      throw new Error(
+        `CSV dosyasında sütun sayısı tutarsız: ${mismatchIndex + 1}. kayıtta ${records[mismatchIndex].length} sütun var, ${expected} bekleniyordu.`,
+      );
     }
   }
-  cells.push(current.trim());
-  return cells;
+
+  if (records.length === 0) {
+    return { headers: ['Fince cümle', 'Türkçe anlamı'], rows: [] };
+  }
+
+  const headerKeywords = records[0].map((cell) => cell.toLocaleLowerCase('tr-TR').trim());
+  const isHeader = headerKeywords.some((cell) => SENTENCE_HEADER_KEYWORDS.has(cell));
+  return isHeader
+    ? { headers: records[0], rows: records.slice(1) }
+    : { headers: ['Fince cümle', 'Türkçe anlamı'], rows: records };
 }
 
-function looksLikeCsv(lines: string[]): boolean {
-  const sample = lines.slice(0, 5).map((line) => (line.match(/;/g) ?? []).length);
-  const total = sample.reduce((sum, count) => sum + count, 0);
-  return total >= sample.length; // her satırda en az bir noktalı virgül
-}
-
-function splitSentenceLine(line: string, isCsv: boolean): string[] {
-  if (isCsv) return parseCsvLine(line);
+function splitSentenceLine(line: string): string[] {
   const structured = line.split(SENTENCE_DELIMITERS);
   if (structured.length > 1) return structured.map((cell) => cell.trim());
   const spacedDash = line.search(/\s[-–—]\s/);
@@ -97,12 +162,11 @@ function splitSentenceLine(line: string, isCsv: boolean): string[] {
 
 function parseSentenceLines(lines: string[]): SentenceParsedTable {
   if (lines.length === 0) return { headers: ['Fince cümle', 'Türkçe anlamı'], rows: [] };
-  const isCsv = looksLikeCsv(lines);
-  const firstSplit = splitSentenceLine(lines[0], isCsv);
+  const firstSplit = splitSentenceLine(lines[0]);
   const isHeaderLine = firstSplit.some((cell) => SENTENCE_HEADER_KEYWORDS.has(cell.toLocaleLowerCase('tr-TR')));
   return isHeaderLine
-    ? { headers: firstSplit, rows: lines.slice(1).map((line) => splitSentenceLine(line, isCsv)) }
-    : { headers: ['Fince cümle', 'Türkçe anlamı'], rows: lines.map((line) => splitSentenceLine(line, isCsv)) };
+    ? { headers: firstSplit, rows: lines.slice(1).map((line) => splitSentenceLine(line)) }
+    : { headers: ['Fince cümle', 'Türkçe anlamı'], rows: lines.map((line) => splitSentenceLine(line)) };
 }
 
 interface JsonSentenceEntry {
@@ -140,12 +204,13 @@ function parseSentenceJson(text: string): SentenceParsedTable {
 }
 
 export function parseSentenceImportFile(text: string, format: SentenceImportFormat): SentenceParsedTable {
-  const trimmed = text.trim();
-  if (trimmed === '') {
+  if (text.replace(/^\uFEFF/, '').trim() === '') {
     throw new Error('Metin boş veya okunamadı.');
   }
-  if (format === 'json') return parseSentenceJson(trimmed);
-  const lines = trimmed
+  if (format === 'json') return parseSentenceJson(text.trim());
+  // CSV açıkça seçildiyse içerikten tahmin yapılmaz; ayrıştırıcı doğrudan kullanılır.
+  if (format === 'csv') return parseSentenceCsv(text);
+  const lines = text
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
