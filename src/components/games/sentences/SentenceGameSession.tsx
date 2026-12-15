@@ -832,14 +832,13 @@ function SentencePairPlayerGame({
   const sentence = queue[player.index];
   const [autoPlayed, setAutoPlayed] = useState(false);
 
-  // Otomatik oynatma açıksa ilk cümle kendiliğinden başlar.
+  // Otomatik oynatma açıksa ilk cümle kendiliğinden başlar (yalnız mount'ta).
   useEffect(() => {
     if (!listening.autoplay || autoPlayed) return;
     setAutoPlayed(true);
     keepAlive();
     player.play();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [autoPlayed, listening.autoplay, keepAlive, player]);
 
   const startPlayback = useCallback(() => {
     keepAlive();
@@ -847,9 +846,9 @@ function SentencePairPlayerGame({
   }, [keepAlive, player]);
 
   const handleToggle = useCallback(() => {
-    if (!player.isPlaying) startPlayback();
-    else player.pause();
-  }, [player.isPlaying, startPlayback, player]);
+    if (player.isPlaying) player.pause();
+    else startPlayback();
+  }, [player, startPlayback]);
 
   useMediaSession({
     title: sentence?.finnish ?? '',
