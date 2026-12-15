@@ -1,5 +1,7 @@
 // Android WebView içinde sistem TTS motoruna (Kullanıcı Ayarlar'ndan seçilen varsayılan motor)
 // erişim köprüsü. Web tarayıcısında köprü yoksa web speech synthesis kullanılmaya devam eder.
+// systemSpeak gerçek sonuç döndürür: yalnızca gerçek onDone durumunda true; başlatma
+// hatası, desteklenmeyen dil/ses, seslendirme hatası, zaman aşımı ve iptal durumunda false.
 
 export interface SystemTtsStatus {
   available: boolean;
@@ -12,7 +14,7 @@ let readySignal: Promise<boolean> | null = null;
 interface SystemTtsBridge {
   prepare(): void;
   isReady(): boolean;
-  speak(text: string, languageTag: string, rate: number, callbackId: string): void;
+  speak(text: string, languageTag: string, rate: number, voiceName: string, callbackId: string): void;
   stop(): void;
 }
 
@@ -58,20 +60,25 @@ function waitForReady(): Promise<boolean> {
 
 let callbackCounter = 0;
 
+// Dönüş değeri: konuşma gerçekten bittiyse (onDone) true. İptal (stop) durumunda
+// false döner; çağıran taraf false'ta kuyruğu ilerletmemeli, böylece iptal edilen
+// konuşma sonraki cümleyi otomatik başlatmaz.
 export function systemSpeak(
   text: string,
   languageTag: string,
   rate: number,
-): Promise<void> {
+  voiceName: string | null,
+): Promise<boolean> {
   return new Promise((resolve) => {
     const bridge = getBridge();
     if (!bridge) {
-      resolve();
+      resolve(false);
       return;
     }
     void waitForReady().then((ready) => {
       if (!ready) {
-        resolve();
+        console.warn('[Sistem TTS] Motor başlatılamadı');
+        resolve(false);
         return;
       }
       const callbackId = `tts-${Date.now()}-${callbackCounter++}`;
@@ -80,20 +87,25 @@ export function systemSpeak(
       };
       let settled = false;
       let timeoutId: number | null = null;
-      const finish = () => {
+      const finish = (ok: boolean) => {
         if (settled) return;
         settled = true;
         if (timeoutId !== null) window.clearTimeout(timeoutId);
         w.__SystemTtsResult = undefined;
-        resolve();
+        resolve(ok);
       };
-      w.__SystemTtsResult = (id, _ok, error) => {
+      w.__SystemTtsResult = (id, ok, error) => {
         if (id !== callbackId) return;
         if (error) console.warn(`[Sistem TTS] ${error}`);
-        finish();
+        // Hata bildirimi gelen çağrılar başarısızlıktır; yalnızca hatasız onDone başarıdır.
+        finish(ok && error === null);
       };
-      bridge.speak(text, languageTag, rate, callbackId);
-      timeoutId = window.setTimeout(finish, 30000);
+      bridge.speak(text, languageTag, rate, voiceName ?? '', callbackId);
+      // Zaman aşımında başarı kabul edilmez: kesin olmayan durum false sayılır.
+      timeoutId = window.setTimeout(() => {
+        console.warn('[Sistem TTS] Zaman aşımı: konuşma tamamlanamadı');
+        finish(false);
+      }, 30000);
     });
   });
 }

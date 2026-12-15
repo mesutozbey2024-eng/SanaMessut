@@ -120,12 +120,14 @@ export function speak(text: string, { language, rate, voiceURI }: SpeakOptions):
 }
 
 // Android köprüsü varsa sistem TTS'i, yoksa web speech synthesis kullanılır.
+// Her iki yol da gerçek başarı bilgisi döndürür; köprüde konuşma iptal edildiyse
+// veya hata verdiyse false döner ve çağıran taraf kuyruğu ilerletmez.
 export function speakWithPreferredEngine(
   text: string,
   options: SpeakOptions,
 ): Promise<boolean> {
   if (isSystemTtsAvailable()) {
-    return systemSpeak(text, LANGUAGE_TAGS[options.language], options.rate).then(() => true);
+    return systemSpeak(text, LANGUAGE_TAGS[options.language], options.rate, options.voiceURI);
   }
   if (isSpeechSupported()) {
     return speak(text, options);

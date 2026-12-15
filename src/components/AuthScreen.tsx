@@ -39,7 +39,7 @@ const inputClass =
   'w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
 
 export default function AuthScreen() {
-  const { signIn, signUp } = useAuth();
+  const { signIn, signUp, sessionError, retrySession } = useAuth();
   const [mode, setMode] = useState<Mode>('signIn');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -185,6 +185,19 @@ export default function AuthScreen() {
                   className={inputClass}
                   required
                 />
+              </div>
+            )}
+
+            {sessionError && (
+              <div className="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800" role="alert">
+                <p>Oturum durumu kontrol edilirken bir sorun oluştu: {sessionError}</p>
+                <button
+                  type="button"
+                  onClick={retrySession}
+                  className="mt-2 font-semibold text-amber-900 underline"
+                >
+                  Tekrar dene
+                </button>
               </div>
             )}
 

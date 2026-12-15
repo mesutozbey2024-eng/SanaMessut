@@ -4,6 +4,7 @@ import android.content.Context;
 import android.media.AudioAttributes;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
@@ -12,10 +13,11 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Android'in sistem ayarlarından seçilen varsayılan TTS motorunu kullanan basit köprü.
+ * Android'in sistem ayarlarından seçilen varsayılan TTS motorunu kullanan köprü.
  * Capacitor eklenti kaydı gerektirmez; WebView'e bir JavascriptInterface olarak bağlanır.
- * Belirli bir motoru zorlamaz; Locale ile dili belirtir, mevcut en kaliteli ses modelini seçer.
- * stop() sonrasında Android onDone'u tetiklemediği için bekleyen istek onStop ile sonuçlandırılır.
+ * JS tarafı bir ses adı (voiceURI) gönderirse önce o ses denenir; desteklenmiyorsa
+ * "ses desteklenmiyor" hatasıyla false bildirilir (kullanıcıya seçilen sesin
+ * kullanılamadığı doğru şekilde gösterilir, sessizce başka bir ses seçilmez).
  */
 public class SystemTtsPlugin {
 
@@ -59,17 +61,19 @@ public class SystemTtsPlugin {
     }
 
     @JavascriptInterface
-    public void speak(final String text, final String languageTag, final float rate, final String callbackId) {
+    public void speak(final String text, final String languageTag, final float rate,
+                      final String voiceName, final String callbackId) {
         initTts();
         // TTS henüz hazır değilse hazır olana kadar bekleyip konuşur.
         if (!ready.get()) {
-            waitForReadyAndSpeak(text, languageTag, rate, callbackId);
+            waitForReadyAndSpeak(text, languageTag, rate, voiceName, callbackId);
             return;
         }
-        speakNow(text, languageTag, rate, callbackId);
+        speakNow(text, languageTag, rate, voiceName, callbackId);
     }
 
-    private void waitForReadyAndSpeak(final String text, final String languageTag, final float rate, final String callbackId) {
+    private void waitForReadyAndSpeak(final String text, final String languageTag, final float rate,
+                                      final String voiceName, final String callbackId) {
         new Thread(() -> {
             for (int i = 0; i < 50; i++) {
                 if (ready.get()) break;
@@ -80,19 +84,22 @@ public class SystemTtsPlugin {
                 postJs(buildSpeakJs(callbackId, false, "TTS motoru başlatılamadı"));
                 return;
             }
-            speakNow(text, languageTag, rate, callbackId);
+            speakNow(text, languageTag, rate, voiceName, callbackId);
         }).start();
     }
 
-    private void speakNow(String text, String languageTag, float rate, String callbackId) {
+    private void speakNow(String text, String languageTag, float rate, String voiceName, String callbackId) {
         Locale locale = Locale.forLanguageTag(languageTag);
         int result = tts.setLanguage(locale);
         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-            // Dil verisi eksikse bile motorun varsayılanıyla denemeyi zorla; hata olarak bildir.
             postJs(buildSpeakJs(callbackId, false, "Dil desteklenmiyor: " + languageTag));
             return;
         }
-        applyBestVoice(locale);
+        String voiceError = applyRequestedVoice(voiceName, locale);
+        if (voiceError != null) {
+            postJs(buildSpeakJs(callbackId, false, voiceError));
+            return;
+        }
         tts.setSpeechRate(rate);
 
         pendingCallbackId = callbackId;
@@ -118,6 +125,7 @@ public class SystemTtsPlugin {
             @Override
             public void onStop(String utteranceId, boolean interrupted) {
                 if (callbackId.equals(utteranceId)) {
+                    // İptal edilen konuşma başarısız sayılır: JS tarafı kuyruğu ilerletmez.
                     finishUtterance(callbackId, false, null);
                 }
             }
@@ -147,12 +155,12 @@ public class SystemTtsPlugin {
     @JavascriptInterface
     public void stop() {
         if (tts != null) {
-            // stop() sonrası onDone gelmez; bekleyen isteği hemen sonuçlandırmak için
-            // callback'i burada tetikleyip kuyruğu temizliyoruz.
+            // stop() sonrası onDone gelmez; bekleyen isteği başarısız olarak
+            // sonuçlandırıp kuyruğu temizliyoruz (iptal = başarı değil).
             String callbackId = pendingCallbackId;
             if (callbackId != null) {
                 pendingCallbackId = null;
-                postJs(buildSpeakJs(callbackId, true, null));
+                postJs(buildSpeakJs(callbackId, false, null));
             }
             tts.stop();
         }
@@ -163,7 +171,7 @@ public class SystemTtsPlugin {
             String callbackId = pendingCallbackId;
             pendingCallbackId = null;
             if (callbackId != null) {
-                postJs(buildSpeakJs(callbackId, true, null));
+                postJs(buildSpeakJs(callbackId, false, null));
             }
             try {
                 tts.stop();
@@ -175,33 +183,32 @@ public class SystemTtsPlugin {
         }
     }
 
-    /** Kullanılabilir sesler arasından verilen dil için en kaliteli olanı seçer. */
-    private void applyBestVoice(Locale locale) {
+    /**
+     * JS tarafının seçtiği sesi uygular. Ses bulunursa null döner; bulunamazsa
+     * hata mesajı döner ve sessizce başka bir sese düşülmez.
+     */
+    private String applyRequestedVoice(String voiceName, Locale locale) {
+        if (voiceName == null || voiceName.trim().isEmpty()) {
+            // Kullanıcı belirli bir ses seçmemiş: motorun bu dil için varsayılan sesi kullanılır.
+            return null;
+        }
         try {
-            Set<android.speech.tts.Voice> voices = tts.getVoices();
-            if (voices == null || voices.isEmpty()) return;
-            android.speech.tts.Voice best = null;
-            int bestScore = Integer.MIN_VALUE;
-            String langLower = locale.getLanguage().toLowerCase(Locale.ROOT);
-            for (android.speech.tts.Voice voice : voices) {
-                Locale voiceLocale = voice.getLocale();
-                if (voiceLocale == null) continue;
-                if (!langLower.equals(voiceLocale.getLanguage().toLowerCase(Locale.ROOT))) continue;
-                int score = voice.getQuality();
-                String nameLower = voice.getName() == null ? "" : voice.getName().toLowerCase(Locale.ROOT);
-                if (nameLower.contains("natural") || nameLower.contains("neural")
-                    || nameLower.contains("premium") || nameLower.contains("enhanced")
-                    || nameLower.contains("wavenet") || nameLower.contains("studio")) score += 4;
-                if (voiceLocale.equals(locale)) score += 2;
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = voice;
+            Set<Voice> voices = tts.getVoices();
+            if (voices != null) {
+                for (Voice voice : voices) {
+                    if (voiceName.equals(voice.getName())) {
+                        if (voice.getLocale() != null
+                            && !locale.getLanguage().equalsIgnoreCase(voice.getLocale().getLanguage())) {
+                            return "Seçilen ses bu dili desteklemiyor: " + voiceName;
+                        }
+                        tts.setVoice(voice);
+                        return null;
+                    }
                 }
             }
-            if (best != null) {
-                tts.setVoice(best);
-            }
-        } catch (Exception ignored) {
+            return "Seçilen ses bu cihazda yok: " + voiceName;
+        } catch (Exception e) {
+            return "Ses uygulanamadı: " + voiceName;
         }
     }
 }
