@@ -15,6 +15,7 @@ import {
   getNextSentenceGameDefinition,
 } from '@/lib/games/sentenceGameDefinitions';
 import { isSentenceGameWrong, getSentenceProgress, getSentenceGameProgress, SENTENCE_LEARNING_STATUS_OPTIONS } from '@/lib/sentences';
+import { getPlayableSentencePool } from '@/lib/games/sentencePool';
 import type { SentenceGameId } from '@/lib/sentences';
 import type { Sentence } from '@/lib/sentences';
 
@@ -24,29 +25,43 @@ interface ActiveGame {
   attempt: number;
 }
 
-const MIN_OPTION_POOL = 5;
-const MIN_ORDER_POOL = 1;
 const MIN_MATCHING_POOL = 2;
+const MIN_ORDER_POOL = 1;
 
+// Oyunun gerçek oynanabilir havuzu, oturumla AYNI kuraldan (getPlayableSentencePool)
+// hesaplanır; kayıt sayısı tek başına yeterli değildir, metinler gerçekten farklı olmalıdır.
 function getSetupIssues(
   gameId: SentenceGameId,
   pool: Sentence[],
 ): string[] {
+  const playable = getPlayableSentencePool(gameId, pool);
+  if (playable.length > 0) return [];
+
   const issues: string[] = [];
-  if (gameId === 'sentence-matching' && pool.length < MIN_MATCHING_POOL) {
-    issues.push('Eşleştirme için en az 2 cümle gerekli.');
+  if (gameId === 'sentence-matching') {
+    issues.push(pool.length < MIN_MATCHING_POOL
+      ? 'Eşleştirme için en az 2 cümle gerekli.'
+      : 'Eşleştirme için geçerli cümle çifti bulunamadı.');
+    return issues;
   }
-  if (
-    (gameId === 'sentence-choose-fi' || gameId === 'sentence-choose-tr' || gameId === 'sentence-listen-choose-tr' || gameId === 'sentence-fill-blank')
-    && pool.length < MIN_OPTION_POOL
-  ) {
-    issues.push('Bu oyun için en az 5 cümle gerekli (4 seçenek + doğru soru).');
+  if (gameId === 'sentence-choose-fi' || gameId === 'sentence-choose-tr' || gameId === 'sentence-listen-choose-tr') {
+    issues.push(
+      pool.length < 4
+        ? 'Bu oyun için en az 4 cümle gerekli (doğru cevap + 3 farklı yanlış).'
+        : 'Bu oyun başlatılamadı: doğru cevap ve üç farklı yanlış cevap üretilemedi. Seçenek metinleri birbirinden farklı olmalıdır; aynı çeviriye sahip cümleler seçenek sayılmaz. Cümleleri düzenleyerek çevirileri çeşitlendirebilirsiniz.',
+    );
+    return issues;
+  }
+  if (gameId === 'sentence-fill-blank') {
+    issues.push(
+      pool.some((sentence) => sentence.focus_expression?.trim())
+        ? 'Bu oyun başlatılamadı: geçerli odak ifadeler bulunamadı. Odak ifade Fince cümlede yalnızca bir kez geçmeli ve dört farklı odak ifadesi gereklidir. Cümleleri düzenleyerek odak ifadeleri ekleyebilirsiniz.'
+        : 'Bu oyun için en az bir cümlede odak ifade tanımlı olmalı.',
+    );
+    return issues;
   }
   if ((gameId === 'sentence-order-words' || gameId === 'sentence-listen-order-words') && pool.length < MIN_ORDER_POOL) {
     issues.push('Bu oyun için en az 1 cümle gerekli.');
-  }
-  if (gameId === 'sentence-fill-blank' && pool.every((sentence) => !sentence.focus_expression?.trim())) {
-    issues.push('Bu oyun için en az bir cümlede odak ifade tanımlı olmalı.');
   }
   return issues;
 }
@@ -114,8 +129,9 @@ export default function SentenceGamesPage() {
   }, [gameSentences]);
 
   const launchGame = (gameId: SentenceGameId) => {
-    const selected = shufflePool(gameSentences);
-    if (selected.length === 0 || getSetupIssues(gameId, gameSentences).length > 0) return;
+    if (getSetupIssues(gameId, gameSentences).length > 0) return;
+    const selected = shufflePool(getPlayableSentencePool(gameId, gameSentences));
+    if (selected.length === 0) return;
     setActiveGame({ gameId, sentences: selected, attempt: 0 });
   };
 
