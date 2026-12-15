@@ -169,9 +169,9 @@ export function getSentenceQuizPatch(
   correct: boolean,
   nowIso: string,
 ): SentenceProgressPatch {
-  const entry = sentence.game_progress[gameId];
+  // Kelime tarafındaki gibi: doğru cevap önceki yanlış kaydını temizler.
   const nextEntry: SentenceGameProgressEntry = correct
-    ? { attempted: true, mastered: true, wrong: entry?.wrong }
+    ? { attempted: true, mastered: true, wrong: false }
     : { attempted: true, mastered: false, wrong: true };
   const progress = withEntry(sentence, gameId, nextEntry);
   const nextStatus = nextSentenceStatus({ ...sentence, game_progress: progress });
@@ -194,14 +194,11 @@ export function getSentenceQuizPatch(
 }
 
 export function getSentenceGameCompletionPatch(sentence: Sentence, gameId: SentenceGameId, nowIso: string): SentenceProgressPatch {
-  const entry = sentence.game_progress[gameId];
   // Kelime tarafındaki getGameCompletionPatch gibi: oyun tamamlaması doğru sayısını
   // artırır; eski yanlış bilgisi temizlenir ve yanlış sayacı değişmez.
   const progress = withEntry(sentence, gameId, { attempted: true, mastered: true, wrong: false });
-  const becameLearned = (() => {
-    const nextStatus = nextSentenceStatus({ ...sentence, game_progress: progress });
-    return nextStatus === 'learned' && sentence.learning_status !== 'learned';
-  })();
+  const becameLearned = nextSentenceStatus({ ...sentence, game_progress: progress }) === 'learned'
+    && sentence.learning_status !== 'learned';
   const finalProgress = becameLearned && !isFullyMasteredSentenceProgress(progress)
     ? buildFullyMasteredSentenceProgress(progress)
     : progress;

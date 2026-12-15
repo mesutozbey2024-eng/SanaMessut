@@ -114,6 +114,8 @@ export default function SentenceGamesPage() {
     }
     if (config.order === 'alphabetical') {
       pool = [...pool].sort((a, b) => a.finnish.localeCompare(b.finnish, 'fi-FI'));
+    } else if (config.order === 'turkish') {
+      pool = [...pool].sort((a, b) => a.turkish.localeCompare(b.turkish, 'tr-TR'));
     } else if (config.order === 'added') {
       pool = [...pool].sort((a, b) => a.created_at.localeCompare(b.created_at));
     }
@@ -130,7 +132,9 @@ export default function SentenceGamesPage() {
 
   const launchGame = (gameId: SentenceGameId) => {
     if (getSetupIssues(gameId, gameSentences).length > 0) return;
-    const selected = shufflePool(getPlayableSentencePool(gameId, gameSentences));
+    const playable = getPlayableSentencePool(gameId, gameSentences);
+    // Sıralama ayarı oynanabilir havuza uygulanır; yalnız 'rastgele' yeniden karıştırır.
+    const selected = config.order === 'random' ? shufflePool(playable) : playable;
     if (selected.length === 0) return;
     setActiveGame({ gameId, sentences: selected, attempt: 0 });
   };

@@ -12,7 +12,7 @@ import {
   type SentenceQuizGameId,
 } from '@/lib/sentences';
 import { getSentenceGameCompletionPatch, getSentenceQuizPatch } from '@/lib/sentences';
-import { SENTENCE_LEARNING_GAME_IDS } from '@/lib/sentences';
+import { SENTENCE_LEARNING_GAME_IDS, SENTENCE_REVIEW_INTERVAL_DAYS } from '@/lib/sentences';
 import {
   enqueueOfflineMutation,
   loadOfflineMutations,
@@ -179,14 +179,45 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
     [userId],
   );
 
+  // Kelime tarafındaki otomatik tekrar karşılığı: öğrenildi durumundaki ve tekrar
+  // aralığı geçmiş cümleler 'review'a çekilir; oyun ilerlemesi temizlenir.
+  const applyReviewSchedule = useCallback(async (rows: Sentence[]): Promise<Sentence[]> => {
+    const now = Date.now();
+    const due = rows.filter((sentence) => {
+      if (sentence.learning_status !== 'learned' || !sentence.last_studied_at) return false;
+      const intervalDays = SENTENCE_REVIEW_INTERVAL_DAYS[Math.min(sentence.review_count, SENTENCE_REVIEW_INTERVAL_DAYS.length - 1)];
+      return now - Date.parse(sentence.last_studied_at) >= intervalDays * 24 * 60 * 60 * 1000;
+    });
+    if (due.length === 0) return rows;
+    const dueById = new Map<string, Sentence>();
+    await Promise.all(due.map(async (sentence) => {
+      const { data, error } = await supabase
+        .from('sentences')
+        .update({
+          learning_status: 'review',
+          learning_status_manual: false,
+          completed_game_types: [],
+          game_progress: {},
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', sentence.id)
+        .select()
+        .single();
+      if (!error && data) dueById.set(sentence.id, data as Sentence);
+    }));
+    if (dueById.size === 0) return rows;
+    return rows.map((sentence) => dueById.get(sentence.id) ?? sentence);
+  }, []);
+
   const reloadSentences = useCallback(async () => {
     if (!userId) return;
     try {
       const [lists, rows] = await Promise.all([fetchAll<SentenceList>('sentence_lists'), fetchAll<Sentence>('sentences')]);
       const merged = applyQueuedLocally(lists, rows);
+      const withReviews = await applyReviewSchedule(merged.sentences);
       setListsState(orderSentenceLists(merged.lists, 'manual'));
-      setSentencesState(merged.sentences);
-      persistLocal(merged.lists, merged.sentences);
+      setSentencesState(withReviews);
+      persistLocal(merged.lists, withReviews);
       setLoadError(null);
     } catch (error) {
       const snapshot = loadSentenceSnapshot(userId);
@@ -198,7 +229,7 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
         setLoadError(error instanceof Error ? error.message : 'Cümleler yüklenemedi.');
       }
     }
-  }, [applyQueuedLocally, fetchAll, persistLocal, setListsState, setSentencesState, userId]);
+  }, [applyQueuedLocally, applyReviewSchedule, fetchAll, persistLocal, setListsState, setSentencesState, userId]);
 
   const syncOfflineMutations = useCallback(async () => {
     if (!userId) return;
@@ -261,9 +292,10 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
       try {
         const [lists, rows] = await Promise.all([fetchAll<SentenceList>('sentence_lists'), fetchAll<Sentence>('sentences')]);
         const merged = applyQueuedLocally(lists, rows);
+        const withReviews = await applyReviewSchedule(merged.sentences);
         setListsState(orderSentenceLists(merged.lists, 'manual'));
-        setSentencesState(merged.sentences);
-        persistLocal(merged.lists, merged.sentences);
+        setSentencesState(withReviews);
+        persistLocal(merged.lists, withReviews);
         setLoadError(null);
         await syncOfflineMutations();
       } catch {

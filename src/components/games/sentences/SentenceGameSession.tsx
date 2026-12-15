@@ -24,7 +24,7 @@ import {
   getPlayableSentencePool,
   type SentenceChoiceMode,
 } from '@/lib/games/sentencePool';
-import { shuffle } from '@/lib/random';
+import { shuffle, shuffleDeranged } from '@/lib/random';
 import { speakWithPreferredEngine, stopPreferredSpeech } from '@/lib/speech';
 import { describeError } from '@/lib/errors';
 import type {
@@ -175,7 +175,9 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
 
   const currentGroup = useMemo(() => matchingGroups[index] ?? [], [matchingGroups, index]);
   const fiSide = useMemo(() => shuffle(currentGroup), [currentGroup]);
-  const trSide = useMemo(() => shuffle(currentGroup), [currentGroup]);
+  // Türkçe tarafı bağımsız karıştırılır: Sattolo döngüsü sayesinde hiçbir doğru çift
+  // aynı satırda kalmaz (garantili derangement).
+  const trSide = useMemo(() => shuffleDeranged(currentGroup), [currentGroup]);
 
   // Sonuçlar başarıyla kaydedilmeden tamamlanma ekranı gösterilmez.
   // Kayıt sürerken tekrar deneme/Bitir düğmeleri devre dışı kalır; aynı oturum
@@ -297,6 +299,20 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
     };
   }, []);
 
+  // 1. Cümle Kartları: yeni kart geldiğinde Fince otomatik okunur; önceki ses
+  // durdurulur, oyundan çıkınca ses temizlenir (kelime FlashcardGame davranışı).
+  const flashcardSpeechKey = gameId === 'sentence-flashcards' && !finished ? current?.id ?? null : null;
+  useEffect(() => {
+    if (!flashcardSpeechKey) return;
+    const sentence = playableSentences.find((item) => item.id === flashcardSpeechKey);
+    if (!sentence) return;
+    void speakWithPreferredEngine(sentence.finnish, { language: 'fi', rate: listening.rate, voiceURI: listening.fiVoiceURI });
+    return () => {
+      stopPreferredSpeech();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flashcardSpeechKey]);
+
   useBackLayer(true, () => {
     if (!finished) onExit();
   });
@@ -344,6 +360,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
 
   if (!current) return null;
 
+  // 1. Cümle Kartları: tam karta dokunarak iki yönlü çevirme; görsel alanı görsel yokken boş kalır.
   // 1. Cümle Kartları: tam karta dokunarak iki yönlü çevirme; görsel alanı görsel yokken boş kalır.
   if (gameId === 'sentence-flashcards') {
     const isFlipped = flippedIds.includes(current.id);
@@ -851,6 +868,13 @@ function SentencePairPlayerGame({
     player.play();
   }, [keepAlive, player]);
 
+  // Mevcut cümleyi baştan okur: zaten çalıyorken play() yeni sesi başlatmadığı
+  // için replay efekti tetiklenir; önceki ses efekt temizleyicide iptal edilir.
+  const replayCurrent = useCallback(() => {
+    keepAlive();
+    player.replay();
+  }, [keepAlive, player]);
+
   const handleToggle = useCallback(() => {
     if (player.isPlaying) player.pause();
     else startPlayback();
@@ -879,7 +903,7 @@ function SentencePairPlayerGame({
         <>
           <SentenceGameBackButton onClick={() => player.goTo(player.index - 1)} disabled={player.index === 0} />
           <div className="flex items-center gap-2">
-            <SentenceGameSecondaryButton onClick={startPlayback}>
+            <SentenceGameSecondaryButton onClick={replayCurrent}>
               <Volume2 className="h-4 w-4" /> Tekrar dinle
             </SentenceGameSecondaryButton>
             <SentenceGamePrimaryButton
@@ -941,7 +965,7 @@ function SentencePairPlayerGame({
           </button>
           <button
             type="button"
-            onClick={startPlayback}
+            onClick={replayCurrent}
             className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 transition hover:text-slate-900"
           >
             <Volume2 className="h-4 w-4" /> Cümleyi tekrar oku

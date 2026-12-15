@@ -65,20 +65,22 @@ export default function SentenceGameResults({
           </>
         )}
 
-        <dl className="mt-6 grid grid-cols-3 gap-3">
-          <div className="rounded-2xl bg-slate-50 p-4">
-            <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500 opacity-80">Cümle</dt>
-            <dd className="mt-1 text-2xl font-bold text-slate-900">{total}</dd>
-          </div>
-          <div className="rounded-2xl bg-emerald-50 p-4">
-            <dt className="text-xs font-semibold uppercase tracking-wide text-emerald-700 opacity-80">Doğru</dt>
-            <dd className="mt-1 text-2xl font-bold text-emerald-800">{correctCount}</dd>
-          </div>
-          <div className="rounded-2xl bg-rose-50 p-4">
-            <dt className="text-xs font-semibold uppercase tracking-wide text-rose-700 opacity-80">Yanlış</dt>
-            <dd className="mt-1 text-2xl font-bold text-rose-800">{wrongCount}</dd>
-          </div>
-        </dl>
+        {isQuiz && (
+          <dl className="mt-6 grid grid-cols-3 gap-3">
+            <div className="rounded-2xl bg-slate-50 p-4">
+              <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500 opacity-80">Cümle</dt>
+              <dd className="mt-1 text-2xl font-bold text-slate-900">{total}</dd>
+            </div>
+            <div className="rounded-2xl bg-emerald-50 p-4">
+              <dt className="text-xs font-semibold uppercase tracking-wide text-emerald-700 opacity-80">Doğru</dt>
+              <dd className="mt-1 text-2xl font-bold text-emerald-800">{correctCount}</dd>
+            </div>
+            <div className="rounded-2xl bg-rose-50 p-4">
+              <dt className="text-xs font-semibold uppercase tracking-wide text-rose-700 opacity-80">Yanlış</dt>
+              <dd className="mt-1 text-2xl font-bold text-rose-800">{wrongCount}</dd>
+            </div>
+          </dl>
+        )}
       </div>
 
       {wrongEntries.length > 0 && (
