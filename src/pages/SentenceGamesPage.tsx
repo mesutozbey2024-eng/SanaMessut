@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Check, ChevronDown, Heart, SlidersHorizontal, XCircle } from 'lucide-react';
+import { ChevronDown, Heart, SlidersHorizontal, XCircle } from 'lucide-react';
 import SentenceGameSession from '@/components/games/sentences/SentenceGameSession';
 import SentenceGameFilterFields from '@/components/games/sentences/SentenceGameFilterFields';
 import SentenceListeningSettingsPanel from '@/components/games/sentences/SentenceListeningSettingsPanel';
@@ -25,7 +25,6 @@ interface ActiveGame {
   attempt: number;
 }
 
-const MIN_MATCHING_POOL = 2;
 const MIN_ORDER_POOL = 1;
 
 // Oyunun gerçek oynanabilir havuzu, oturumla AYNI kuraldan (getPlayableSentencePool)
@@ -38,12 +37,6 @@ function getSetupIssues(
   if (playable.length > 0) return [];
 
   const issues: string[] = [];
-  if (gameId === 'sentence-matching') {
-    issues.push(pool.length < MIN_MATCHING_POOL
-      ? 'Eşleştirme için en az 2 cümle gerekli.'
-      : 'Eşleştirme için geçerli cümle çifti bulunamadı.');
-    return issues;
-  }
   if (gameId === 'sentence-choose-fi' || gameId === 'sentence-choose-tr' || gameId === 'sentence-listen-choose-tr') {
     issues.push(
       pool.length < 4
@@ -183,10 +176,6 @@ export default function SentenceGamesPage() {
   const toggleFavoritesOnly = () => updateConfig({ ...config, favoritesOnly: !config.favoritesOnly });
   const toggleWrongOnly = () => updateConfig({ ...config, wrongOnly: !config.wrongOnly });
 
-  const selectedStatusLabels = config.statuses
-    .map((status) => SENTENCE_LEARNING_STATUS_OPTIONS.find((option) => option.value === status)?.label)
-    .filter((label): label is string => Boolean(label));
-
   return (
     <div className="space-y-4">
       {sentences.length === 0 && (
@@ -213,17 +202,6 @@ export default function SentenceGamesPage() {
           onChange={setSentenceListeningSettings}
         />
       )}
-
-      <button
-        type="button"
-        onClick={() => setShowFilterSettings((open) => !open)}
-        aria-expanded={showFilterSettings}
-        className="relative inline-flex min-h-12 w-full items-center justify-center gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-2 text-center text-blue-900 shadow-sm transition hover:bg-blue-100"
-      >
-        <SlidersHorizontal className="absolute left-4 h-5 w-5 text-blue-700" />
-        <span className="text-sm font-bold">Cümle Oyun Ayarları</span>
-        <ChevronDown className={`h-5 w-5 transition ${showFilterSettings ? 'rotate-180' : ''}`} />
-      </button>
 
       {selectedLists.length > 0 && (
         <div className="space-y-3 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-center shadow-sm">
@@ -285,17 +263,6 @@ export default function SentenceGamesPage() {
                 sentenceLists={sentenceLists}
                 sentences={sentences}
               />
-              {selectedStatusLabels.length > 0 && (
-                <p className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600">
-                  Öğrenme durumu:
-                  {selectedStatusLabels.map((label) => (
-                    <span key={label} className="inline-flex items-center gap-1 rounded-full border border-blue-600 bg-blue-50 px-2.5 py-1 text-blue-950">
-                      <Check className="h-3 w-3 text-blue-700" aria-hidden="true" />
-                      {label}
-                    </span>
-                  ))}
-                </p>
-              )}
             </div>
           )}
         </div>
