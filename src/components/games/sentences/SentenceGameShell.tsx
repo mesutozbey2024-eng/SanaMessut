@@ -36,7 +36,7 @@ export default function SentenceGameShell({
         <p className="rounded-xl bg-blue-50 p-3 text-sm text-blue-800">Sonuçlar kaydediliyor...</p>
       )}
       <GameTopBar title={title} current={current} total={total} onExit={onExit} />
-      <div className="native-game-content mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-hidden px-2 pb-16 pt-2 sm:px-4 sm:pb-20 sm:pt-3">
+      <div className="native-game-content mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-hidden px-2 pb-16 pt-0 sm:px-4 sm:pb-20 sm:pt-0">
         <div className="desktop-game-scale h-full">{children}</div>
       </div>
       {controls && (

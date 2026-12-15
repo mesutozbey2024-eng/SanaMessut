@@ -14,7 +14,7 @@ import {
   SENTENCE_GAME_DEFINITIONS,
   getNextSentenceGameDefinition,
 } from '@/lib/games/sentenceGameDefinitions';
-import { isSentenceGameWrong, getSentenceProgress, getSentenceGameProgress, SENTENCE_LEARNING_STATUS_OPTIONS } from '@/lib/sentences';
+import { isSentenceGameWrong, getSentenceProgress, getSentenceGameProgress } from '@/lib/sentences';
 import { getPlayableSentencePool } from '@/lib/games/sentencePool';
 import type { SentenceGameId } from '@/lib/sentences';
 import type { Sentence } from '@/lib/sentences';
