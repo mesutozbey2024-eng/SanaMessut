@@ -3,7 +3,6 @@ import { ArrowRight, Check, Eye, FlipHorizontal2, Heart, Pause, Pencil, Play, Ro
 import GameTopBar from '@/components/games/GameTopBar';
 import SentenceGameResults from '@/components/games/sentences/SentenceGameResults';
 import FlashcardStatusPicker from '@/components/games/FlashcardStatusPicker';
-import SpeakButton from '@/components/SpeakButton';
 import SentenceSpeakButton from '@/components/SentenceSpeakButton';
 import SentenceFormModal from '@/components/SentenceFormModal';
 import SentenceCardImage from '@/components/games/sentences/SentenceCardImage';
@@ -284,7 +283,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   // yeniden render'larda aynı refersta tutulur.
   const finishRef = useRef(finishGame);
   finishRef.current = finishGame;
-  const handlePairFinish = useCallback(() => finishRef.current(), []);
+  const handlePairFinish = useCallback(() => finishRef.current(answersRef.current), []);
 
   // Oyun kapanınca bekleyen tüm ses ve zamanlayıcılar temizlenir.
   useEffect(() => {
@@ -364,6 +363,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
       setFlippedIds((ids) => (ids.includes(current.id) ? ids.filter((id) => id !== current.id) : [...ids, current.id]));
     };
     return (
+      <>
       <SentenceGameShell
         title={title}
         current={index + 1}
@@ -447,6 +447,8 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
           </div>
         </div>
       </SentenceGameShell>
+      {isEditing && <SentenceFormModal sentence={current} onClose={() => setIsEditing(false)} />}
+      </>
     );
   }
 
@@ -712,7 +714,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
                 {typedResult ? 'Doğru!' : 'Doğru cevap:'}
               </p>
               {!typedResult && <p className="break-words font-bold text-slate-900">{current.finnish}</p>}
-              <SpeakButton text={current.finnish} language="fi" label="Fince cümleyi dinle" />
+              <SentenceSpeakButton text={current.finnish} label="Fince cümleyi dinle" />
             </div>
           )}
         </div>

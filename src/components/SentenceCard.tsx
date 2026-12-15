@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Heart, ImageOff, Pencil, Trash2 } from 'lucide-react';
 import FlashcardStatusPicker from '@/components/games/FlashcardStatusPicker';
-import SpeakButton from '@/components/SpeakButton';
+import SentenceSpeakButton from '@/components/SentenceSpeakButton';
 import WordImage from '@/components/WordImage';
 import { useSentences } from '@/contexts/SentenceContext';
 import { describeError } from '@/lib/errors';
@@ -110,7 +110,7 @@ export default function SentenceCard({ sentence, onEdit, onDelete, isExpanded, o
         </div>
         <div className="mt-3 flex min-h-9 items-center justify-center gap-1.5 sm:gap-2">
           <span onClick={(event) => event.stopPropagation()}>
-            <SpeakButton text={sentence.finnish} language="fi" label="Fince cümleyi dinle" />
+            <SentenceSpeakButton text={sentence.finnish} label="Fince cümleyi dinle" />
           </span>
           <button
             type="button"

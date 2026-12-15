@@ -1,5 +1,5 @@
 import { List, RotateCcw, SkipForward, Sparkles, Trophy } from 'lucide-react';
-import SpeakButton from '@/components/SpeakButton';
+import SentenceSpeakButton from '@/components/SentenceSpeakButton';
 import type { Sentence } from '@/lib/sentences';
 import type { SentenceAnswer } from '@/components/games/sentences/SentenceGameSession';
 
@@ -96,7 +96,7 @@ export default function SentenceGameResults({
                   <p className="break-words font-semibold text-slate-900">{sentence.finnish}</p>
                   <p className="break-words text-sm text-slate-500">{sentence.turkish}</p>
                 </div>
-                <SpeakButton text={sentence.finnish} language="fi" label="Fince telaffuz" />
+                <SentenceSpeakButton text={sentence.finnish} label="Fince telaffuz" />
               </li>
             ))}
           </ul>
