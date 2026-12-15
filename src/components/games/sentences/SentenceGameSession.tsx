@@ -4,6 +4,7 @@ import GameTopBar from '@/components/games/GameTopBar';
 import SentenceGameResults from '@/components/games/sentences/SentenceGameResults';
 import FlashcardStatusPicker from '@/components/games/FlashcardStatusPicker';
 import SpeakButton from '@/components/SpeakButton';
+import SentenceSpeakButton from '@/components/SentenceSpeakButton';
 import SentenceFormModal from '@/components/SentenceFormModal';
 import SentenceCardImage from '@/components/games/sentences/SentenceCardImage';
 import SentenceGameShell, {
@@ -279,6 +280,12 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, gameId, finished, listening]);
 
+  // Dinleme oynatıcısının efektini yeniden tetiklememesi için onFinish
+  // yeniden render'larda aynı refersta tutulur.
+  const finishRef = useRef(finishGame);
+  finishRef.current = finishGame;
+  const handlePairFinish = useCallback(() => finishRef.current(), []);
+
   // Oyun kapanınca bekleyen tüm ses ve zamanlayıcılar temizlenir.
   useEffect(() => {
     const timer = continueTimerRef.current;
@@ -391,7 +398,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
                 <p className="break-words text-lg font-semibold text-slate-900">{current.turkish}</p>
                 {current.grammar_note && <p className="break-words text-sm text-slate-500">{current.grammar_note}</p>}
                 <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-                  <SpeakButton text={current.finnish} language="fi" label="Fince cümleyi dinle" />
+                  <SentenceSpeakButton text={current.finnish} label="Fince cümleyi dinle" />
                 </span>
               </>
             ) : (
@@ -419,7 +426,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
               disabled={false}
               onSelect={(status) => void updateSentenceStatus(current.id, status)}
             />
-            <SpeakButton text={current.finnish} language="fi" label="Fince cümleyi dinle" />
+            <SentenceSpeakButton text={current.finnish} label="Fince cümleyi dinle" />
             <button
               type="button"
               onClick={() => setIsEditing(true)}
@@ -463,6 +470,11 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
         )}
       >
         <div className="desktop-game-scale flex h-full flex-col items-center justify-start gap-6 overflow-y-auto">
+          <SentenceCardImage
+            src={current.image_url}
+            alt=""
+            className="aspect-square w-full max-w-xs rounded-2xl"
+          />
           <p className="max-w-xl break-words text-center text-lg font-semibold leading-relaxed text-slate-900">
             {blankQuestion.before}
             <span className="mx-1 inline-block rounded-lg border-2 border-dashed border-blue-400 bg-blue-50 px-3 py-0.5 text-blue-700">
@@ -719,7 +731,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
         listening={listening}
         keepAlive={keepAlive}
         onExit={onExit}
-        onFinish={() => finishGame(answersRef.current)}
+        onFinish={handlePairFinish}
       />
     );
   }
@@ -775,7 +787,21 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
                     const correct = option === choiceQuestion.answer;
                     setSelectedOption(option);
                     setWasCorrect(correct);
-                    answerAndAdvance(choiceQuestion.sentence.id, correct, AUTO_CONTINUE_MS);
+                    if (!correct) {
+                      answerAndAdvance(choiceQuestion.sentence.id, false, AUTO_CONTINUE_MS);
+                      return;
+                    }
+                    // Doğru seçim: cevap kartındaki görsel açılır, Fince cümle
+                    // telaffuz edilir; konuşma bitince sonraki cümleye geçilir.
+                    recordAnswer(choiceQuestion.sentence.id, true);
+                    void (async () => {
+                      await speakWithPreferredEngine(choiceQuestion.sentence.finnish, {
+                        language: 'fi',
+                        rate: listening.rate,
+                        voiceURI: listening.fiVoiceURI,
+                      });
+                      goNext();
+                    })();
                   }}
                   disabled={selectedOption !== null}
                   className={`rounded-2xl border px-4 py-3 text-left text-sm font-semibold transition ${
@@ -789,6 +815,13 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
               );
             })}
           </div>
+          {selectedOption !== null && wasCorrect && (
+            <SentenceCardImage
+              src={choiceQuestion.sentence.image_url}
+              alt=""
+              className="aspect-square w-full max-w-xs rounded-2xl"
+            />
+          )}
         </div>
       </SentenceGameShell>
     );
@@ -816,8 +849,8 @@ function SentencePairPlayerGame({
   onExit: () => void;
   onFinish: () => void;
 }) {
-  const player = useSentenceListeningPlayer(queue, gameId, listening, onFinish);
-  const sentence = queue[player.index];
+  const { index, isPlaying, play, pause, replay, goTo, lastIndex } = useSentenceListeningPlayer(queue, gameId, listening, onFinish);
+  const sentence = queue[index];
   const [autoPlayed, setAutoPlayed] = useState(false);
 
   // Otomatik oynatma açıksa ilk cümle kendiliğinden başlar (yalnız mount'ta).
@@ -825,35 +858,35 @@ function SentencePairPlayerGame({
     if (!listening.autoplay || autoPlayed) return;
     setAutoPlayed(true);
     keepAlive();
-    player.play();
-  }, [autoPlayed, listening.autoplay, keepAlive, player]);
+    play();
+  }, [autoPlayed, listening.autoplay, keepAlive, play]);
 
   const startPlayback = useCallback(() => {
     keepAlive();
-    player.play();
-  }, [keepAlive, player]);
+    play();
+  }, [keepAlive, play]);
 
   // Mevcut cümleyi baştan okur: zaten çalıyorken play() yeni sesi başlatmadığı
   // için replay efekti tetiklenir; önceki ses efekt temizleyicide iptal edilir.
   const replayCurrent = useCallback(() => {
     keepAlive();
-    player.replay();
-  }, [keepAlive, player]);
+    replay();
+  }, [keepAlive, replay]);
 
   const handleToggle = useCallback(() => {
-    if (player.isPlaying) player.pause();
+    if (isPlaying) pause();
     else startPlayback();
-  }, [player, startPlayback]);
+  }, [isPlaying, pause, startPlayback]);
 
   useMediaSession({
     title: sentence?.finnish ?? '',
     artist: sentence?.turkish ?? '',
     artworkUrl: sentence?.image_url ?? null,
-    isPlaying: player.isPlaying,
+    isPlaying,
     onPlay: startPlayback,
-    onPause: player.pause,
-    onNext: () => player.goTo(player.index + 1),
-    onPrevious: () => player.goTo(player.index - 1),
+    onPause: pause,
+    onNext: () => goTo(index + 1),
+    onPrevious: () => goTo(index - 1),
   });
 
   if (!sentence) return null;
@@ -861,23 +894,23 @@ function SentencePairPlayerGame({
   return (
     <SentenceGameShell
       title={title}
-      current={player.index + 1}
+      current={index + 1}
       total={queue.length}
       onExit={onExit}
       controls={(
         <>
-          <SentenceGameBackButton onClick={() => player.goTo(player.index - 1)} disabled={player.index === 0} />
+          <SentenceGameBackButton onClick={() => goTo(index - 1)} disabled={index === 0} />
           <div className="flex items-center gap-2">
             <SentenceGameSecondaryButton onClick={replayCurrent}>
               <Volume2 className="h-4 w-4" /> Tekrar dinle
             </SentenceGameSecondaryButton>
             <SentenceGamePrimaryButton
               onClick={() => {
-                if (player.index >= player.lastIndex) onFinish();
-                else player.goTo(player.index + 1);
+                if (index >= lastIndex) onFinish();
+                else goTo(index + 1);
               }}
             >
-              {player.index >= player.lastIndex ? 'Bitir' : 'Sonraki'}
+              {index >= lastIndex ? 'Bitir' : 'Sonraki'}
             </SentenceGamePrimaryButton>
           </div>
         </>
@@ -895,8 +928,8 @@ function SentencePairPlayerGame({
         <div className="flex items-center justify-center gap-4">
           <button
             type="button"
-            onClick={() => player.goTo(player.index - 1)}
-            disabled={player.index === 0}
+            onClick={() => goTo(index - 1)}
+            disabled={index === 0}
             aria-label="Önceki cümle"
             className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
           >
@@ -905,15 +938,15 @@ function SentencePairPlayerGame({
           <button
             type="button"
             onClick={handleToggle}
-            aria-label={player.isPlaying ? 'Duraklat' : 'Oynat'}
+            aria-label={isPlaying ? 'Duraklat' : 'Oynat'}
             className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-blue-700 text-white shadow-lg shadow-blue-200 transition hover:bg-blue-800"
           >
-            {player.isPlaying ? <Pause className="h-7 w-7" /> : <Play className="ml-1 h-7 w-7" />}
+            {isPlaying ? <Pause className="h-7 w-7" /> : <Play className="ml-1 h-7 w-7" />}
           </button>
           <button
             type="button"
-            onClick={() => player.goTo(player.index + 1)}
-            disabled={player.index >= player.lastIndex}
+            onClick={() => goTo(index + 1)}
+            disabled={index >= lastIndex}
             aria-label="Sonraki cümle"
             className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
           >
@@ -923,7 +956,7 @@ function SentencePairPlayerGame({
         <div className="flex flex-wrap items-center justify-center gap-4">
           <button
             type="button"
-            onClick={() => player.goTo(0)}
+            onClick={() => goTo(0)}
             className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 transition hover:text-slate-900"
           >
             <RotateCcw className="h-4 w-4" /> Listenin başına dön
@@ -937,7 +970,7 @@ function SentencePairPlayerGame({
           </button>
         </div>
         <p className="text-xs font-semibold text-slate-500">
-          {player.index + 1} / {queue.length} cümle · {player.isPlaying ? 'çalıyor' : 'duraklatıldı'}
+          {index + 1} / {queue.length} cümle · {isPlaying ? 'çalıyor' : 'duraklatıldı'}
         </p>
       </div>
     </SentenceGameShell>

@@ -100,7 +100,13 @@ export function speak(text: string, { language, rate, voiceURI }: SpeakOptions):
 
     const synthesis = window.speechSynthesis;
     utterance.onend = () => resolve(true);
-    utterance.onerror = () => {
+    utterance.onerror = (event) => {
+      // İptal/duraklatma bir hata denemesi değildir: yeniden denemek iptal
+      // edilen cümleyi tekrar okutur (durdurma çalışmaz, çift telaffiz olur).
+      if (event.error === 'canceled' || event.error === 'interrupted') {
+        resolve(false);
+        return;
+      }
       if (attemptIndex < 3) {
         window.setTimeout(() => attempt(resolve, attemptIndex + 1), 200);
       } else {

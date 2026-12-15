@@ -51,8 +51,8 @@ export function useSentenceListeningPlayer(
             rate: settings.rate,
             voiceURI: step.language === 'fi' ? settings.fiVoiceURI : settings.trVoiceURI,
           });
-          // Ekran kapanması gibi durumlarda konuşma kesilir; kuyruk ilerlemez,
-          // uygulama tekrar görünür olunca aynı adım kaldığı yerden yeniden başlar.
+          // Ekran kapanması veya duraklatma gibi durumlarda konuşma kesilir;
+          // kuyruk ilerlemez, oynat tuşuna basınca aynı adım yeniden başlar.
           if (!ok) return;
         }
       }
@@ -81,7 +81,12 @@ export function useSentenceListeningPlayer(
   );
 
   const play = useCallback(() => setIsPlaying(true), []);
-  const pause = useCallback(() => setIsPlaying(false), []);
+  // Duraklatma anında sesi keser: setIsPlaying(false) yalnızca React durumunu
+  // değiştirir; çalışan konuşmayı durduran stopPreferredSpeech'in kendisidir.
+  const pause = useCallback(() => {
+    setIsPlaying(false);
+    stopPreferredSpeech();
+  }, []);
   const togglePlaying = useCallback(() => setIsPlaying((playing) => !playing), []);
 
   return { index, isPlaying, play, pause, togglePlaying, goTo, replay, lastIndex };
