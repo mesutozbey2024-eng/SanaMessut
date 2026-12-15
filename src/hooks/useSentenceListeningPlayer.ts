@@ -22,6 +22,9 @@ export function useSentenceListeningPlayer(
   const [resumeKey, setResumeKey] = useState(0);
   const lastIndex = queue.length - 1;
 
+  // Mevcut cümleyi baştan okumak için efekti yeniden tetikler.
+  const replay = useCallback(() => setResumeKey((key) => key + 1), []);
+
   useEffect(() => {
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') setResumeKey((key) => key + 1);
@@ -81,5 +84,5 @@ export function useSentenceListeningPlayer(
   const pause = useCallback(() => setIsPlaying(false), []);
   const togglePlaying = useCallback(() => setIsPlaying((playing) => !playing), []);
 
-  return { index, isPlaying, play, pause, togglePlaying, goTo, lastIndex };
+  return { index, isPlaying, play, pause, togglePlaying, goTo, replay, lastIndex };
 }

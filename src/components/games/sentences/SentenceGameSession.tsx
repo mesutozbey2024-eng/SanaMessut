@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
 import { Check, Heart, Undo2, Volume2, X } from 'lucide-react';
 import GameTopBar from '@/components/games/GameTopBar';
 import SentenceGameResults from '@/components/games/sentences/SentenceGameResults';
@@ -11,6 +12,8 @@ import SentenceGameShell, {
   SentenceGameSecondaryButton,
 } from '@/components/games/sentences/SentenceGameShell';
 import { useKeepAliveAudio } from '@/hooks/useKeepAliveAudio';
+import { useSentenceListeningPlayer } from '@/hooks/useSentenceListeningPlayer';
+import { useMediaSession } from '@/hooks/useMediaSession';
 import type { SentenceListeningSettings } from '@/lib/sentenceListening';
 import { useBackLayer } from '@/hooks/useBackLayer';
 import { useSentences } from '@/contexts/SentenceContext';
@@ -22,7 +25,7 @@ import {
   type SentenceChoiceMode,
 } from '@/lib/games/sentencePool';
 import { shuffle } from '@/lib/random';
-import { speakWithPreferredEngine } from '@/lib/speech';
+import { speakWithPreferredEngine, stopPreferredSpeech } from '@/lib/speech';
 import { describeError } from '@/lib/errors';
 import type {
   Sentence,
@@ -98,7 +101,8 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
     trVoiceURI: null,
   }, [listeningSettings]);
   const { toggleSentenceFavorite, updateSentenceStatus, recordSentenceAnswers, recordSentenceGameCompletion } = useSentences();
-  const keepAlive = useKeepAliveAudio(isListeningPairGame(gameId));
+  const isPairGame = isListeningPairGame(gameId);
+  const keepAlive = useKeepAliveAudio(isPairGame || gameId === 'sentence-listen-order-words');
 
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<SentenceAnswer[]>([]);
@@ -115,7 +119,6 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   const [matchedIds, setMatchedIds] = useState<string[]>([]);
   const [mismatchIds, setMismatchIds] = useState<string[]>([]);
   const [groupWrongIds, setGroupWrongIds] = useState<string[]>([]);
-  const [isSpeakingPair, setIsSpeakingPair] = useState(false);
   const [, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -248,7 +251,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
     else goToIndex(indexRef.current + 1);
   }, [finishGame, goToIndex, total]);
 
-  // Soru başına sıralama oyunu hazırlığı + dinleme oyununda cümleyi otomatik seslendirme.
+  // Soru başına sıralama oyunu hazırlığı.
   useEffect(() => {
     if (finished || saveError || !current) return;
     if (gameId === 'sentence-order-words' || gameId === 'sentence-listen-order-words') {
@@ -256,49 +259,38 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
       setPlacedTokens([]);
       setRemainingTokens(shuffle(tokens));
       setOrderResult(null);
-      if (gameId === 'sentence-listen-order-words') {
-        keepAlive();
-        void speakWithPreferredEngine(current.finnish, { language: 'fi', rate: listening.rate, voiceURI: listening.fiVoiceURI });
-      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, gameId, finished]);
 
+  // sentence-listen-order-words: hız + Fince sesi + tekrar sayısı + otomatik oynatma
+  // dinleme ayarları bu oyunda da uygulanır; cümle değişince önceki ses kesilir.
   useEffect(() => {
+    if (gameId !== 'sentence-listen-order-words' || finished || saveError || !current) return;
+    if (!listening.autoplay) return;
+    let cancelled = false;
+    const run = async () => {
+      for (let attempt = 0; attempt < listening.repeatCount && !cancelled; attempt += 1) {
+        const ok = await speakWithPreferredEngine(current.finnish, { language: 'fi', rate: listening.rate, voiceURI: listening.fiVoiceURI });
+        if (!ok || cancelled) return;
+      }
+    };
+    void run();
     return () => {
-      if (continueTimerRef.current) clearTimeout(continueTimerRef.current);
+      cancelled = true;
+      stopPreferredSpeech();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index, gameId, finished, listening]);
+
+  // Oyun kapanınca bekleyen tüm ses ve zamanlayıcılar temizlenir.
+  useEffect(() => {
+    const timer = continueTimerRef.current;
+    return () => {
+      if (timer) clearTimeout(timer);
+      stopPreferredSpeech();
     };
   }, []);
-
-  const speakPairSequence = useCallback(async (sentence: Sentence, fiFirst: boolean) => {
-    setIsSpeakingPair(true);
-    const first = fiFirst ? sentence.finnish : sentence.turkish;
-    const second = fiFirst ? sentence.turkish : sentence.finnish;
-    const firstLang = fiFirst ? 'fi' : 'tr';
-    const secondLang = fiFirst ? 'tr' : 'fi';
-    const firstOk = await speakWithPreferredEngine(first, {
-      language: firstLang,
-      rate: listening.rate,
-      voiceURI: firstLang === 'fi' ? listening.fiVoiceURI : listening.trVoiceURI,
-    });
-    if (firstOk) {
-      await new Promise((resolve) => setTimeout(resolve, Math.max(400, listening.languageGapSeconds * 1000)));
-      await speakWithPreferredEngine(second, {
-        language: secondLang,
-        rate: listening.rate,
-        voiceURI: secondLang === 'fi' ? listening.fiVoiceURI : listening.trVoiceURI,
-      });
-    }
-    setIsSpeakingPair(false);
-  }, [listening]);
-
-  // Dinleme çifti oyunları: her cümle otomatik okunur.
-  useEffect(() => {
-    if (!isListeningPairGame(gameId) || finished || saveError || !current) return;
-    keepAlive();
-    void speakPairSequence(current, gameId === 'sentence-listen-fi-tr');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, gameId, finished]);
 
   useBackLayer(true, () => {
     if (!finished) onExit();
@@ -743,40 +735,19 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
     );
   }
 
-  // 10/11. Dinleme çifti oyunları: cümleler sırayla otomatik okunur.
-  if (isListeningPairGame(gameId)) {
+  // 10/11. Dinleme çifti oyunları: ayrı oynatıcı bileşeni (kanca kuralları için).
+  if (isPairGame) {
     return (
-      <SentenceGameShell
+      <SentencePairPlayerGame
+        key={gameId}
+        gameId={gameId as 'sentence-listen-fi-tr' | 'sentence-listen-tr-fi'}
         title={title}
-        current={index + 1}
-        total={total}
+        queue={playableSentences}
+        listening={listening}
+        keepAlive={keepAlive}
         onExit={onExit}
-        controls={(
-          <>
-            <SentenceGameBackButton onClick={() => goToIndex(Math.max(0, index - 1))} disabled={index === 0} />
-            <div className="flex items-center gap-2">
-              <SentenceGameSecondaryButton onClick={() => void speakPairSequence(current, gameId === 'sentence-listen-fi-tr')}>
-                <Volume2 className="h-4 w-4" /> Tekrar dinle
-              </SentenceGameSecondaryButton>
-              <SentenceGamePrimaryButton onClick={goNext}>
-                {index + 1 >= total ? 'Bitir' : 'Sonraki'}
-              </SentenceGamePrimaryButton>
-            </div>
-          </>
-        )}
-      >
-        <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-6 overflow-y-auto">
-          {isSpeakingPair && <p className="text-sm font-semibold text-blue-700">Okunuyor...</p>}
-          <div className="w-full max-w-xl rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-            <p className="break-words text-lg font-semibold leading-relaxed text-slate-900">
-              {gameId === 'sentence-listen-fi-tr' ? current.finnish : current.turkish}
-            </p>
-            <p className="mt-3 break-words text-base leading-relaxed text-slate-600">
-              {gameId === 'sentence-listen-fi-tr' ? current.turkish : current.finnish}
-            </p>
-          </div>
-        </div>
-      </SentenceGameShell>
+        onFinish={() => finishGame(answersRef.current)}
+      />
     );
   }
 
@@ -836,4 +807,145 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   }
 
   return null;
+}
+
+// Dinleme çifti oyunları (Fince-Türkçe / Türkçe-Fince): kelime ListeningPlayer
+// tasarımında, tüm seslendirme ayarlarını uygulayan tek oynatıcı.
+function SentencePairPlayerGame({
+  gameId,
+  title,
+  queue,
+  listening,
+  keepAlive,
+  onExit,
+  onFinish,
+}: {
+  gameId: 'sentence-listen-fi-tr' | 'sentence-listen-tr-fi';
+  title: string;
+  queue: Sentence[];
+  listening: SentenceListeningSettings;
+  keepAlive: () => void;
+  onExit: () => void;
+  onFinish: () => void;
+}) {
+  const player = useSentenceListeningPlayer(queue, gameId, listening, onFinish);
+  const sentence = queue[player.index];
+  const [autoPlayed, setAutoPlayed] = useState(false);
+
+  // Otomatik oynatma açıksa ilk cümle kendiliğinden başlar.
+  useEffect(() => {
+    if (!listening.autoplay || autoPlayed) return;
+    setAutoPlayed(true);
+    keepAlive();
+    player.play();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const startPlayback = useCallback(() => {
+    keepAlive();
+    player.play();
+  }, [keepAlive, player]);
+
+  const handleToggle = useCallback(() => {
+    if (!player.isPlaying) startPlayback();
+    else player.pause();
+  }, [player.isPlaying, startPlayback, player]);
+
+  useMediaSession({
+    title: sentence?.finnish ?? '',
+    artist: sentence?.turkish ?? '',
+    artworkUrl: sentence?.image_url ?? null,
+    isPlaying: player.isPlaying,
+    onPlay: startPlayback,
+    onPause: player.pause,
+    onNext: () => player.goTo(player.index + 1),
+    onPrevious: () => player.goTo(player.index - 1),
+  });
+
+  if (!sentence) return null;
+
+  return (
+    <SentenceGameShell
+      title={title}
+      current={player.index + 1}
+      total={queue.length}
+      onExit={onExit}
+      controls={(
+        <>
+          <SentenceGameBackButton onClick={() => player.goTo(player.index - 1)} disabled={player.index === 0} />
+          <div className="flex items-center gap-2">
+            <SentenceGameSecondaryButton onClick={startPlayback}>
+              <Volume2 className="h-4 w-4" /> Tekrar dinle
+            </SentenceGameSecondaryButton>
+            <SentenceGamePrimaryButton
+              onClick={() => {
+                if (player.index >= player.lastIndex) onFinish();
+                else player.goTo(player.index + 1);
+              }}
+            >
+              {player.index >= player.lastIndex ? 'Bitir' : 'Sonraki'}
+            </SentenceGamePrimaryButton>
+          </div>
+        </>
+      )}
+    >
+      <div className="desktop-game-scale flex h-full flex-col items-center justify-center gap-6 overflow-y-auto">
+        <div className="w-full max-w-xl rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+          <p className="break-words text-lg font-semibold leading-relaxed text-slate-900">
+            {gameId === 'sentence-listen-fi-tr' ? sentence.finnish : sentence.turkish}
+          </p>
+          <p className="mt-3 break-words text-base leading-relaxed text-slate-600">
+            {gameId === 'sentence-listen-fi-tr' ? sentence.turkish : sentence.finnish}
+          </p>
+        </div>
+        <div className="flex items-center justify-center gap-4">
+          <button
+            type="button"
+            onClick={() => player.goTo(player.index - 1)}
+            disabled={player.index === 0}
+            aria-label="Önceki cümle"
+            className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
+          >
+            <SkipBack className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleToggle}
+            aria-label={player.isPlaying ? 'Duraklat' : 'Oynat'}
+            className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-blue-700 text-white shadow-lg shadow-blue-200 transition hover:bg-blue-800"
+          >
+            {player.isPlaying ? <Pause className="h-7 w-7" /> : <Play className="ml-1 h-7 w-7" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => player.goTo(player.index + 1)}
+            disabled={player.index >= player.lastIndex}
+            aria-label="Sonraki cümle"
+            className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
+          >
+            <SkipForward className="h-5 w-5" />
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-4">
+          <button
+            type="button"
+            onClick={() => player.goTo(0)}
+            className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 transition hover:text-slate-900"
+          >
+            <RotateCcw className="h-4 w-4" /> Listenin başına dön
+          </button>
+          <button
+            type="button"
+            onClick={startPlayback}
+            className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 transition hover:text-slate-900"
+          >
+            <Volume2 className="h-4 w-4" /> Cümleyi tekrar oku
+          </button>
+        </div>
+        <p className="text-xs font-semibold text-slate-500">
+          {player.index + 1} / {queue.length} cümle · {player.isPlaying ? 'çalıyor' : 'duraklatıldı'}
+        </p>
+      </div>
+    </SentenceGameShell>
+  );
 }
