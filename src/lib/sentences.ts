@@ -23,7 +23,7 @@ export const SENTENCE_GAME_IDS = [
 ] as const;
 
 export type SentenceGameId = (typeof SENTENCE_GAME_IDS)[number];
-export type SentenceQuizGameId = Exclude<SentenceGameId, 'sentence-listen-fi-tr' | 'sentence-listen-tr-fi'>;
+export type SentenceQuizGameId = Exclude<SentenceGameId, 'sentence-flashcards' | 'sentence-listen-fi-tr' | 'sentence-listen-tr-fi'>;
 
 export interface SentenceList {
   id: string;
@@ -118,7 +118,7 @@ export function isSentenceGameMastered(sentence: Sentence, gameId: SentenceGameI
 
 export function isSentenceGameWrong(sentence: Sentence, gameId: SentenceGameId): boolean {
   const entry = sentence.game_progress[gameId];
-  return entry?.attempted === true && entry.mastered === false;
+  return entry?.attempted === true && (entry.wrong === true || entry.mastered === false);
 }
 
 export function getSentenceMasteredGameCount(sentence: Sentence): number {
@@ -195,15 +195,20 @@ export function getSentenceQuizPatch(
 
 export function getSentenceGameCompletionPatch(sentence: Sentence, gameId: SentenceGameId, nowIso: string): SentenceProgressPatch {
   const entry = sentence.game_progress[gameId];
-  const progress = withEntry(sentence, gameId, { attempted: true, mastered: true, wrong: entry?.wrong });
-  const nextStatus = nextSentenceStatus({ ...sentence, game_progress: progress });
-  const becameLearned = nextStatus === 'learned' && sentence.learning_status !== 'learned';
+  // Kelime tarafındaki getGameCompletionPatch gibi: oyun tamamlaması doğru sayısını
+  // artırır; eski yanlış bilgisi temizlenir ve yanlış sayacı değişmez.
+  const progress = withEntry(sentence, gameId, { attempted: true, mastered: true, wrong: false });
+  const becameLearned = (() => {
+    const nextStatus = nextSentenceStatus({ ...sentence, game_progress: progress });
+    return nextStatus === 'learned' && sentence.learning_status !== 'learned';
+  })();
   const finalProgress = becameLearned && !isFullyMasteredSentenceProgress(progress)
     ? buildFullyMasteredSentenceProgress(progress)
     : progress;
   const completed = SENTENCE_LEARNING_GAME_IDS.filter((id) => finalProgress[id]?.mastered === true);
+  const nextStatus = nextSentenceStatus({ ...sentence, game_progress: finalProgress });
   return {
-    correct_count: sentence.correct_count,
+    correct_count: sentence.correct_count + 1,
     wrong_count: sentence.wrong_count,
     last_studied_at: nowIso,
     learned_at: becameLearned ? (sentence.learned_at ?? nowIso) : sentence.learned_at,
@@ -217,11 +222,12 @@ export function getSentenceGameCompletionPatch(sentence: Sentence, gameId: Sente
 
 // --- Toplu filtreleme/sıralama yardımcıları ---
 
-export type SentenceOrder = 'added' | 'alphabetical' | 'random';
+export type SentenceOrder = 'added' | 'alphabetical' | 'turkish' | 'random';
 
 export const SENTENCE_ORDER_OPTIONS: { value: SentenceOrder; label: string }[] = [
   { value: 'added', label: 'Eklenme sırası' },
-  { value: 'alphabetical', label: 'Fince alfabetik' },
+  { value: 'alphabetical', label: 'Fince A-Z' },
+  { value: 'turkish', label: 'Türkçe A-Z' },
   { value: 'random', label: 'Rastgele' },
 ];
 
@@ -264,6 +270,8 @@ export function sortSentences(sentences: Sentence[], order: SentenceOrder): Sent
   const result = [...sentences];
   if (order === 'alphabetical') {
     result.sort((a, b) => a.finnish.localeCompare(b.finnish, 'fi-FI'));
+  } else if (order === 'turkish') {
+    result.sort((a, b) => a.turkish.localeCompare(b.turkish, 'tr-TR'));
   } else if (order === 'random') {
     for (let i = result.length - 1; i > 0; i -= 1) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -282,22 +290,45 @@ export interface SentenceLearningProgress {
   total: number;
 }
 
+// Kelime tarafındaki getProgressState karşılığı: yanlış kaydı önceliklidir,
+// böylece bir cümle aynı oyun için hem öğrenilmiş hem yanlış sayılmaz.
+function getSentenceProgressState(sentence: Sentence, gameId: SentenceGameId): 'learned' | 'review' | 'wrong' | 'not_studied' {
+  const entry = sentence.game_progress[gameId];
+  if (entry?.attempted === true && (entry.wrong === true || entry.mastered === false)) return 'wrong';
+  if (sentence.learning_status === 'review') return 'review';
+  if (sentence.learning_status === 'learned' || entry?.mastered === true) return 'learned';
+  return 'not_studied';
+}
+
+function countSentenceProgress(sentences: Sentence[], gameIds: SentenceGameId[]): SentenceLearningProgress {
+  let learned = 0;
+  let review = 0;
+  let wrong = 0;
+  for (const sentence of sentences) {
+    for (const gameId of gameIds) {
+      const state = getSentenceProgressState(sentence, gameId);
+      if (state === 'learned') learned += 1;
+      if (state === 'review') review += 1;
+      if (state === 'wrong') wrong += 1;
+    }
+  }
+  return { learned, review, wrong, total: sentences.length * gameIds.length };
+}
+
 export function getSentenceProgress(sentences: Sentence[]): SentenceLearningProgress {
+  // Genel ilerleme oyun sayısına ortalanır; LearningBattery toplamı yüzde 100'ü aşmaz.
+  const counted = countSentenceProgress(sentences, SENTENCE_LEARNING_GAME_IDS);
+  const divisor = SENTENCE_LEARNING_GAME_IDS.length;
   return {
-    learned: sentences.filter((s) => s.learning_status === 'learned').length,
-    review: sentences.filter((s) => s.learning_status === 'review').length,
-    wrong: sentences.filter((s) => SENTENCE_GAME_IDS.some((id) => isSentenceGameWrong(s, id))).length,
+    learned: counted.learned / divisor,
+    review: counted.review / divisor,
+    wrong: counted.wrong / divisor,
     total: sentences.length,
   };
 }
 
 // Oyun bazlı ilerleme: her oyunun ilerlemesi yalnızca kendi oyun kaydına göre hesaplanır
-// (kelime tarafındaki getGameProgress(pool, gameId) yaklaşımının cümle karşılığı).
+// (kelime tarafındaki getGameProgress yaklaşımının cümle karşılığı).
 export function getSentenceGameProgress(sentences: Sentence[], gameId: SentenceGameId): SentenceLearningProgress {
-  return {
-    learned: sentences.filter((s) => isSentenceGameMastered(s, gameId)).length,
-    review: 0,
-    wrong: sentences.filter((s) => isSentenceGameWrong(s, gameId)).length,
-    total: sentences.length,
-  };
+  return countSentenceProgress(sentences, [gameId]);
 }
