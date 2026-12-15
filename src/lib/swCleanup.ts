@@ -11,13 +11,17 @@ export async function cleanupStaleServiceWorkers(): Promise<boolean> {
     const registrations = await navigator.serviceWorker.getRegistrations();
     foundWorker = registrations.length > 0;
     await Promise.all(registrations.map((registration) => registration.unregister()));
-  } catch {}
+  } catch {
+    // unregistering is best-effort; ignore failures
+  }
   try {
     if (window.caches && window.caches.keys) {
       const keys = await window.caches.keys();
       await Promise.all(keys.map((key) => window.caches.delete(key)));
     }
-  } catch {}
+  } catch {
+    // cache clearing is best-effort; ignore failures
+  }
   return foundWorker;
 }
 
@@ -25,7 +29,9 @@ export async function repairAndReload(): Promise<void> {
   await cleanupStaleServiceWorkers();
   try {
     sessionStorage.setItem(RELOAD_FLAG, '1');
-  } catch {}
+  } catch {
+    // storage may be unavailable; the repair reload still proceeds
+  }
   const url = new URL(window.location.href);
   url.searchParams.set('sw-repair', String(Date.now()));
   window.location.replace(url.href);

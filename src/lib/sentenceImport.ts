@@ -366,7 +366,7 @@ export function buildSentenceImportPreview(
       (row) => row.values && row.recordNumber !== recordNumber
         && normalizeFinnishSentence(row.values.finnish) === normalizedFinnish,
     );
-    if (inFileFirst) {
+    if (inFileFirst && inFileFirst.values) {
       rows.push({
         recordNumber,
         status: 'duplicate',

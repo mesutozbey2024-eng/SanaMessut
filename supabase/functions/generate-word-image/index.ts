@@ -34,7 +34,7 @@ async function buildEnglishPrompt(
   turkish: string,
 ): Promise<string> {
   const systemMessage =
-    "You are an expert at writing image generation prompts for a photorealistic image model. "
+    "You are an expert at writing image generation prompts for a photorealistic image model. " +
     "The user gives you a word in Finnish and its Turkish meaning. " +
     "Your job is to output a single English prompt that produces a photorealistic image instantly recognizable as depicting this exact word.\n" +
     "Rules:\n" +

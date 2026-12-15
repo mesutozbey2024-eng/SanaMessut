@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
 import AppShell, { SettingsPage, type TabId } from '@/components/AppShell';
 import { LibraryProvider, useLibrary } from '@/contexts/LibraryContext';

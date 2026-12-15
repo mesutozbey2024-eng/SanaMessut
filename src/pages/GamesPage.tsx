@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Heart, SlidersHorizontal, XCircle } from 'lucide-react';
 import FlashcardGame from '@/components/games/FlashcardGame';
 import GameFilterFields from '@/components/games/GameFilterFields';
