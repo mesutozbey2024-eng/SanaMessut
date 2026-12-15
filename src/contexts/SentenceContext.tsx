@@ -56,8 +56,8 @@ interface SentenceContextValue {
   permanentlyDeleteSentences: (ids: string[]) => Promise<void>;
   updateSentenceStatus: (id: string, status: SentenceLearningStatus) => Promise<void>;
   toggleSentenceFavorite: (id: string, isFavorite: boolean) => Promise<void>;
-  recordSentenceAnswers: (gameId: SentenceQuizGameId, answers: { sentenceId: string; correct: boolean }[]) => Promise<void>;
-  recordSentenceGameCompletion: (gameId: SentenceGameId, sentenceIds: string[]) => Promise<void>;
+  recordSentenceAnswers: (gameId: SentenceQuizGameId, answers: { sentenceId: string; correct: boolean }[], sessionKey?: string) => Promise<void>;
+  recordSentenceGameCompletion: (gameId: SentenceGameId, sentenceIds: string[], sessionKey?: string) => Promise<void>;
   insertSentences: (
     rows: SentenceFormValues[],
     onProgress: (done: number) => void,
@@ -338,7 +338,7 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [persistLocal, queueMutation, setListsState],
+    [persistLocal, queueMutation, reloadSentences, setListsState],
   );
 
   const deleteSentenceList = useCallback(
@@ -370,7 +370,7 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [persistLocal, queueMutation, setListsState, setSentencesState],
+    [persistLocal, queueMutation, reloadSentences, setListsState, setSentencesState],
   );
 
   const reorderSentenceLists = useCallback(
@@ -395,7 +395,7 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [persistLocal, queueMutation, setListsState],
+    [persistLocal, queueMutation, reloadSentences, setListsState],
   );
 
   const patchSentence = useCallback(
@@ -506,7 +506,7 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [persistLocal, queueMutation, setSentencesState],
+    [persistLocal, queueMutation, reloadSentences, setSentencesState],
   );
 
   const permanentlyDeleteSentence = useCallback((id: string) => permanentlyDeleteSentences([id]), [permanentlyDeleteSentences]);
@@ -516,28 +516,55 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
     [updateSentenceRow],
   );
 
+  // Oturum bazında idempotent kayıt: aynı oyun oturumu tekrar denendiğinde
+  // başarıyla işlenmiş cevaplar sayaçları ikinci kez artırmaz.
+  const appliedSessionRecords = useRef(new Map<string, Set<string>>());
+
+  const applySessionRecord = useCallback(
+    async (sessionKey: string | undefined, dedupeKey: string, apply: () => Promise<void>) => {
+      if (sessionKey) {
+        const applied = appliedSessionRecords.current.get(sessionKey);
+        if (applied?.has(dedupeKey)) return;
+        await apply();
+        const set = appliedSessionRecords.current.get(sessionKey) ?? new Set<string>();
+        set.add(dedupeKey);
+        appliedSessionRecords.current.set(sessionKey, set);
+        return;
+      }
+      await apply();
+    },
+    [],
+  );
+
   const recordSentenceAnswers = useCallback(
-    async (gameId: SentenceQuizGameId, answers: { sentenceId: string; correct: boolean }[]) => {
+    async (gameId: SentenceQuizGameId, answers: { sentenceId: string; correct: boolean }[], sessionKey?: string) => {
       const nowIso = new Date().toISOString();
       for (const answer of answers) {
         const sentence = sentencesRef.current.find((s) => s.id === answer.sentenceId);
         if (!sentence) continue;
-        await applyProgressPatch(answer.sentenceId, getSentenceQuizPatch(sentence, gameId, answer.correct, nowIso));
+        await applySessionRecord(sessionKey, `${gameId}:${answer.sentenceId}:${answer.correct}`, () =>
+          applyProgressPatch(answer.sentenceId, getSentenceQuizPatch(sentence, gameId, answer.correct, nowIso)),
+        );
       }
+      // Oturum tamamen başarılı: tekrar deneme kalmadı, kayıt izleri temizlenir.
+      if (sessionKey) appliedSessionRecords.current.delete(sessionKey);
     },
-    [applyProgressPatch],
+    [applyProgressPatch, applySessionRecord],
   );
 
   const recordSentenceGameCompletion = useCallback(
-    async (gameId: SentenceGameId, sentenceIds: string[]) => {
+    async (gameId: SentenceGameId, sentenceIds: string[], sessionKey?: string) => {
       const nowIso = new Date().toISOString();
       for (const sentenceId of sentenceIds) {
         const sentence = sentencesRef.current.find((s) => s.id === sentenceId);
         if (!sentence) continue;
-        await applyProgressPatch(sentenceId, getSentenceGameCompletionPatch(sentence, gameId, nowIso));
+        await applySessionRecord(sessionKey, `${gameId}:${sentenceId}`, () =>
+          applyProgressPatch(sentenceId, getSentenceGameCompletionPatch(sentence, gameId, nowIso)),
+        );
       }
+      if (sessionKey) appliedSessionRecords.current.delete(sessionKey);
     },
-    [applyProgressPatch],
+    [applyProgressPatch, applySessionRecord],
   );
 
   const updateSentenceStatus = useCallback(

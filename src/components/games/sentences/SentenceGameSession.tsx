@@ -179,16 +179,18 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
 
   // Sonuçlar başarıyla kaydedilmeden tamamlanma ekranı gösterilmez.
   // Kayıt sürerken tekrar deneme/Bitir düğmeleri devre dışı kalır; aynı oturum
-  // için eş zamanlı ikinci kayıt oluşamaz.
+  // için eş zamanlı ikinci kayıt oluşamaz. sessionKey sayesinde kısmen başarılı
+  // kayıtlar tekrar denendiğinde işlenmiş cevaplar sayaçları ikinci kez artırmaz.
+  const sessionKeyRef = useRef(`${gameId}:${crypto.randomUUID()}`);
   const saveResults = useCallback(async (allAnswers: SentenceAnswer[]) => {
     if (isSaving) return;
     setIsSaving(true);
     setSaveError(null);
     try {
       if (isSentenceQuiz(gameId)) {
-        await recordSentenceAnswers(gameId, allAnswers);
+        await recordSentenceAnswers(gameId, allAnswers, sessionKeyRef.current);
       } else {
-        await recordSentenceGameCompletion(gameId, sentences.map((sentence) => sentence.id));
+        await recordSentenceGameCompletion(gameId, sentences.map((sentence) => sentence.id), sessionKeyRef.current);
       }
       setFinished(true);
     } catch (error) {
