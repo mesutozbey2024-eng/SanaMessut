@@ -12,6 +12,7 @@ import {
   type SentenceQuizGameId,
 } from '@/lib/sentences';
 import { getSentenceGameCompletionPatch, getSentenceQuizPatch } from '@/lib/sentences';
+import { SENTENCE_LEARNING_GAME_IDS } from '@/lib/sentences';
 import {
   enqueueOfflineMutation,
   loadOfflineMutations,
@@ -26,6 +27,15 @@ import { orderSentenceLists } from '@/lib/sentenceSort';
 function isConnectionError(error: unknown): boolean {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
   return error instanceof TypeError || (error instanceof Error && /fetch|network|offline|timeout/i.test(error.message));
+}
+
+// RLS/izin, geçersiz veri veya şema hataları kalıcıdır: çevrimdışı kuyruğa alınmaz,
+// kullanıcıya bildirilir ve yerel durum sunucudan yeniden okunarak düzeltilir.
+function describePermanentError(error: unknown): string {
+  if (error instanceof Error && /row-level security|permission|violates|invalid input|schema|duplicate key/i.test(error.message)) {
+    return 'Bu işlem sunucuda reddedildi (izin veya veri hatası). Sayfa yenileyip tekrar deneyin; sorun sürerse destek alın.';
+  }
+  return error instanceof Error ? error.message : 'Bilinmeyen bir hata oluştu.';
 }
 
 interface SentenceContextValue {
@@ -196,6 +206,7 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
     const queued = loadOfflineMutations(key);
     if (queued.length === 0) return;
     const remaining: QueuedOfflineMutation[] = [];
+    let permanentError: string | null = null;
     for (const mutation of queued) {
       const table = mutation.entity === 'sentence_list' ? 'sentence_lists' : 'sentences';
       try {
@@ -216,12 +227,21 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
           const { error } = await supabase.from(table).delete().eq('id', mutation.recordId);
           if (error) throw error;
         }
-      } catch {
-        remaining.push(mutation);
+      } catch (error) {
+        if (isConnectionError(error)) {
+          // Bağlantı hatası: daha sonra tekrar denenmek üzere kuyrukta kalır.
+          remaining.push(mutation);
+        } else {
+          // Kalıcı hata (RLS/izin/şema): kayıt sessizce silinmez; kuyrukta tutulur
+          // ve kullanıcı hatayı görür. Sunucu durumu yeniden okunur.
+          remaining.push(mutation);
+          if (!permanentError) permanentError = describePermanentError(error);
+        }
       }
     }
     replaceOfflineMutations(key, remaining);
-    if (remaining.length < queued.length) await reloadSentences();
+    if (remaining.length < queued.length || permanentError) await reloadSentences();
+    if (permanentError) setLoadError(permanentError);
   }, [reloadSentences, userId]);
 
   useEffect(() => {
@@ -291,7 +311,7 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
           commit([...listsRef.current, record]);
           return record;
         }
-        return null;
+        throw new Error(describePermanentError(error));
       }
     },
     [persistLocal, queueMutation, setListsState],
@@ -310,7 +330,12 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
         const { error } = await supabase.from('sentence_lists').update({ name: trimmed }).eq('id', id);
         if (error) throw error;
       } catch (error) {
-        if (isConnectionError(error)) queueMutation('sentence_list', 'update', id, { name: trimmed });
+        if (isConnectionError(error)) {
+          queueMutation('sentence_list', 'update', id, { name: trimmed });
+        } else {
+          await reloadSentences();
+          throw new Error(describePermanentError(error));
+        }
       }
     },
     [persistLocal, queueMutation, setListsState],
@@ -337,6 +362,11 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
             }
           }
           queueMutation('sentence_list', 'delete', id, {});
+        } else {
+          // İki adımlı işlemde kısmi durum oluşabilir: sunucunun gerçek halini
+          // yeniden okuyup yerel durumu ona eşitliyoruz.
+          await reloadSentences();
+          throw new Error(describePermanentError(error));
         }
       }
     },
@@ -359,6 +389,9 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         if (isConnectionError(error)) {
           for (const list of next) queueMutation('sentence_list', 'update', list.id, { position: list.position });
+        } else {
+          await reloadSentences();
+          throw new Error(describePermanentError(error));
         }
       }
     },
@@ -464,7 +497,12 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
           const { error } = await supabase.from('sentences').delete().eq('id', id);
           if (error) throw error;
         } catch (error) {
-          if (isConnectionError(error)) queueMutation('sentence', 'delete', id, {});
+          if (isConnectionError(error)) {
+            queueMutation('sentence', 'delete', id, {});
+          } else {
+            await reloadSentences();
+            throw new Error(describePermanentError(error));
+          }
         }
       }
     },
@@ -503,7 +541,37 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
   );
 
   const updateSentenceStatus = useCallback(
-    (id: string, status: SentenceLearningStatus) => updateSentenceRow(id, { learning_status: status, learning_status_manual: true }).then(() => undefined),
+    // Kelime tarafındaki updateWordStatus ile aynı kurallar: manuel Öğrenildi tüm
+    // oyun ilerlemelerini tamamlar; Tekrar Edilmeli/Öğrenilmedi ilerlemeyi sıfırlar.
+    (id: string, status: SentenceLearningStatus) => {
+      const sentence = sentencesRef.current.find((item) => item.id === id);
+      const nowIso = new Date().toISOString();
+      const completeProgress = Object.fromEntries(
+        SENTENCE_LEARNING_GAME_IDS.map((gameId) => [gameId, { attempted: true, mastered: true, wrong: false }]),
+      );
+      const completedGames = [...SENTENCE_LEARNING_GAME_IDS];
+      const reviewCount = status === 'learned' && sentence?.learning_status === 'review'
+        ? (sentence.review_count ?? 0) + 1
+        : (sentence?.review_count ?? 0);
+      const patch: Partial<Sentence> = status === 'learned'
+        ? {
+            learning_status: status,
+            learning_status_manual: true,
+            completed_game_types: completedGames,
+            game_progress: completeProgress,
+            review_count: reviewCount,
+            learned_at: sentence?.learned_at ?? nowIso,
+            last_studied_at: nowIso,
+          }
+        : {
+            learning_status: status,
+            learning_status_manual: true,
+            completed_game_types: [],
+            game_progress: {},
+            ...(status === 'not_studied' ? { learned_at: null, last_studied_at: null } : {}),
+          };
+      return updateSentenceRow(id, patch).then(() => undefined);
+    },
     [updateSentenceRow],
   );
 

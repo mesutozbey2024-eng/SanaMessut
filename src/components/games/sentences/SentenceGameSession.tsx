@@ -119,7 +119,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   const [matchedIds, setMatchedIds] = useState<string[]>([]);
   const [mismatchIds, setMismatchIds] = useState<string[]>([]);
   const [groupWrongIds, setGroupWrongIds] = useState<string[]>([]);
-  const [, setIsSaving] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const answersRef = useRef(answers);
@@ -178,7 +178,10 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   const trSide = useMemo(() => shuffle(currentGroup), [currentGroup]);
 
   // Sonuçlar başarıyla kaydedilmeden tamamlanma ekranı gösterilmez.
+  // Kayıt sürerken tekrar deneme/Bitir düğmeleri devre dışı kalır; aynı oturum
+  // için eş zamanlı ikinci kayıt oluşamaz.
   const saveResults = useCallback(async (allAnswers: SentenceAnswer[]) => {
+    if (isSaving) return;
     setIsSaving(true);
     setSaveError(null);
     try {
@@ -193,7 +196,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
     } finally {
       setIsSaving(false);
     }
-  }, [gameId, recordSentenceAnswers, recordSentenceGameCompletion, sentences]);
+  }, [gameId, isSaving, recordSentenceAnswers, recordSentenceGameCompletion, sentences]);
 
   const finishGame = useCallback((allAnswers: SentenceAnswer[]) => {
     pendingAnswersRef.current = allAnswers;
@@ -299,18 +302,19 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   // Kayıt hatası: oyun ekranı yerine açıklayıcı uyarı + yeniden deneme gösterilir.
   if (saveError) {
     return (
-      <SentenceGameShell title={title} current={total} total={total} onExit={onExit} saveError={saveError}>
+      <SentenceGameShell title={title} current={total} total={total} onExit={onExit} isSaving={isSaving} saveError={saveError}>
         <div className="flex h-full flex-col items-center justify-center gap-4">
           <p className="max-w-sm text-center text-sm font-semibold text-slate-700">
             Sonuçlar kaydedilemediği için oyun tamamlanmadı. Tekrar deneyebilirsiniz.
           </p>
           <SentenceGamePrimaryButton
+            disabled={isSaving}
             onClick={() => {
               const pending = pendingAnswersRef.current;
               if (pending) void saveResults(pending);
             }}
           >
-            Tekrar dene
+            {isSaving ? 'Kaydediliyor...' : 'Tekrar dene'}
           </SentenceGamePrimaryButton>
         </div>
       </SentenceGameShell>

@@ -133,6 +133,20 @@ function nextSentenceStatus(sentence: Sentence): SentenceLearningStatus {
   return sentence.learning_status;
 }
 
+// Kelime tarafındaki buildFullyMasteredProgress gibi: cümle öğrenildi durumuna
+// geçtiğinde tüm oyun kayıtları tamamlanmış olarak işaretlenir.
+function isFullyMasteredSentenceProgress(progress: SentenceGameProgressMap): boolean {
+  return SENTENCE_LEARNING_GAME_IDS.every((gameId) => progress[gameId]?.mastered === true);
+}
+
+function buildFullyMasteredSentenceProgress(existing: SentenceGameProgressMap): SentenceGameProgressMap {
+  const next: SentenceGameProgressMap = { ...existing };
+  for (const gameId of SENTENCE_LEARNING_GAME_IDS) {
+    next[gameId] = { attempted: true, mastered: true, wrong: false };
+  }
+  return next;
+}
+
 export interface SentenceProgressPatch {
   correct_count: number;
   wrong_count: number;
@@ -160,11 +174,12 @@ export function getSentenceQuizPatch(
     ? { attempted: true, mastered: true, wrong: entry?.wrong }
     : { attempted: true, mastered: false, wrong: true };
   const progress = withEntry(sentence, gameId, nextEntry);
-  const completed = sentence.completed_game_types.includes(gameId)
-    ? sentence.completed_game_types
-    : [...sentence.completed_game_types, gameId];
   const nextStatus = nextSentenceStatus({ ...sentence, game_progress: progress });
   const becameLearned = nextStatus === 'learned' && sentence.learning_status !== 'learned';
+  const finalProgress = becameLearned && !isFullyMasteredSentenceProgress(progress)
+    ? buildFullyMasteredSentenceProgress(progress)
+    : progress;
+  const completed = SENTENCE_LEARNING_GAME_IDS.filter((id) => finalProgress[id]?.mastered === true);
   return {
     correct_count: sentence.correct_count + (correct ? 1 : 0),
     wrong_count: sentence.wrong_count + (correct ? 0 : 1),
@@ -174,18 +189,19 @@ export function getSentenceQuizPatch(
     learning_status: nextStatus,
     learning_status_manual: sentence.learning_status_manual,
     completed_game_types: completed,
-    game_progress: progress,
+    game_progress: finalProgress,
   };
 }
 
 export function getSentenceGameCompletionPatch(sentence: Sentence, gameId: SentenceGameId, nowIso: string): SentenceProgressPatch {
   const entry = sentence.game_progress[gameId];
   const progress = withEntry(sentence, gameId, { attempted: true, mastered: true, wrong: entry?.wrong });
-  const completed = sentence.completed_game_types.includes(gameId)
-    ? sentence.completed_game_types
-    : [...sentence.completed_game_types, gameId];
   const nextStatus = nextSentenceStatus({ ...sentence, game_progress: progress });
   const becameLearned = nextStatus === 'learned' && sentence.learning_status !== 'learned';
+  const finalProgress = becameLearned && !isFullyMasteredSentenceProgress(progress)
+    ? buildFullyMasteredSentenceProgress(progress)
+    : progress;
+  const completed = SENTENCE_LEARNING_GAME_IDS.filter((id) => finalProgress[id]?.mastered === true);
   return {
     correct_count: sentence.correct_count,
     wrong_count: sentence.wrong_count,
@@ -195,7 +211,7 @@ export function getSentenceGameCompletionPatch(sentence: Sentence, gameId: Sente
     learning_status: nextStatus,
     learning_status_manual: sentence.learning_status_manual,
     completed_game_types: completed,
-    game_progress: progress,
+    game_progress: finalProgress,
   };
 }
 
