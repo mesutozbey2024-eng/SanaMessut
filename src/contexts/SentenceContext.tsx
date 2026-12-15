@@ -651,55 +651,127 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
     [updateSentenceRow],
   );
 
-  // Oturum bazında idempotent kayıt: aynı oyun oturumu tekrar denendiğinde
-  // başarıyla işlenmiş cevaplar sayaçları ikinci kez artırmaz.
+  // Oturum bazında kalıcı idempotent kayıt: aynı oyun oturumu tekrar denendiğinde
+  // (uygulama yeniden açılsa bile) sayaçlar ikinci kez artırmaz. Kalıcılığı veritabanı
+  // sağlar: sentence_game_events tablosunda (user_id, session_key, game_id,
+  // sentence_id, kind) benzersiz kısıtı + atomik RPC. Bellek içi ref yalnızca aynı
+  // anda gelen çift istekleri senkron ayıklamak için kullanılır.
   const appliedSessionRecords = useRef(new Map<string, Set<string>>());
+  const sessionRecordLocks = useRef(new Map<string, Promise<void>>());
 
   const applySessionRecord = useCallback(
-    async (sessionKey: string | undefined, dedupeKey: string, apply: () => Promise<void>) => {
-      if (sessionKey) {
-        const applied = appliedSessionRecords.current.get(sessionKey);
-        if (applied?.has(dedupeKey)) return;
+    async (
+      sessionKey: string | undefined,
+      dedupeKey: string,
+      apply: () => Promise<boolean>,
+    ): Promise<void> => {
+      if (!sessionKey) {
         await apply();
-        const set = appliedSessionRecords.current.get(sessionKey) ?? new Set<string>();
-        set.add(dedupeKey);
-        appliedSessionRecords.current.set(sessionKey, set);
         return;
       }
-      await apply();
+      // Aynı (sessionKey, dedupeKey) için senkron ref kilidi: ikinci istek ilk
+      // işlemin sonucunu bekler, böylece eş zamanlı çift kayıt önlenir.
+      const lockKey = `${sessionKey}:${dedupeKey}`;
+      const previous = sessionRecordLocks.current.get(lockKey);
+      const task = (async () => {
+        if (previous) {
+          await previous;
+          return;
+        }
+        try {
+          const applied = await apply();
+          if (applied) {
+            const set = appliedSessionRecords.current.get(sessionKey) ?? new Set<string>();
+            set.add(dedupeKey);
+            appliedSessionRecords.current.set(sessionKey, set);
+          }
+        } finally {
+          sessionRecordLocks.current.delete(lockKey);
+        }
+      })();
+      sessionRecordLocks.current.set(lockKey, task);
+      await task;
     },
     [],
   );
 
+  // Oturum olayı kalıcı olarak işaretlendiğinden, kayıt sonrası satırı sunucudan
+  // tazelemek gerekir; RPC sunucu tarafında güncel durumla yamayı kendisi hesaplar.
+  const applySentenceGameEvent = useCallback(
+    async (
+      sessionKey: string | undefined,
+      gameId: SentenceGameId,
+      kind: 'answer' | 'completion',
+      sentenceId: string,
+      correct: boolean,
+    ): Promise<boolean> => {
+      if (!sessionKey) {
+        const sentence = sentencesRef.current.find((s) => s.id === sentenceId);
+        if (!sentence) return false;
+        const nowIso = new Date().toISOString();
+        const patch = kind === 'completion'
+          ? getSentenceGameCompletionPatch(sentence, gameId, nowIso)
+          : getSentenceQuizPatch(sentence, gameId as SentenceQuizGameId, correct, nowIso);
+        await applyProgressPatch(sentenceId, patch);
+        return true;
+      }
+      const { data, error } = await supabase.rpc('apply_sentence_game_event', {
+        p_session_key: sessionKey,
+        p_game_id: gameId,
+        p_sentence_id: sentenceId,
+        p_kind: kind,
+        p_correct: correct,
+      });
+      if (error) throw new Error(describePermanentError(error));
+      const applied = data === true;
+      if (applied) {
+        const { data: fresh } = await supabase
+          .from('sentences')
+          .select('correct_count, wrong_count, review_count, learning_status, learned_at, last_studied_at, completed_game_types, game_progress')
+          .eq('id', sentenceId)
+          .maybeSingle();
+        if (fresh) {
+          patchSentence(sentenceId, {
+            correct_count: fresh.correct_count,
+            wrong_count: fresh.wrong_count,
+            review_count: fresh.review_count,
+            learning_status: fresh.learning_status,
+            learned_at: fresh.learned_at,
+            last_studied_at: fresh.last_studied_at,
+            completed_game_types: fresh.completed_game_types,
+            game_progress: fresh.game_progress,
+          });
+        }
+      }
+      return applied;
+    },
+    [applyProgressPatch, patchSentence],
+  );
+
   const recordSentenceAnswers = useCallback(
     async (gameId: SentenceQuizGameId, answers: { sentenceId: string; correct: boolean }[], sessionKey?: string) => {
-      const nowIso = new Date().toISOString();
       for (const answer of answers) {
         const sentence = sentencesRef.current.find((s) => s.id === answer.sentenceId);
         if (!sentence) continue;
         await applySessionRecord(sessionKey, `${gameId}:${answer.sentenceId}:${answer.correct}`, () =>
-          applyProgressPatch(answer.sentenceId, getSentenceQuizPatch(sentence, gameId, answer.correct, nowIso)),
+          applySentenceGameEvent(sessionKey, gameId, 'answer', answer.sentenceId, answer.correct),
         );
       }
-      // Oturum tamamen başarılı: tekrar deneme kalmadı, kayıt izleri temizlenir.
-      if (sessionKey) appliedSessionRecords.current.delete(sessionKey);
     },
-    [applyProgressPatch, applySessionRecord],
+    [applySentenceGameEvent, applySessionRecord],
   );
 
   const recordSentenceGameCompletion = useCallback(
     async (gameId: SentenceGameId, sentenceIds: string[], sessionKey?: string) => {
-      const nowIso = new Date().toISOString();
       for (const sentenceId of sentenceIds) {
         const sentence = sentencesRef.current.find((s) => s.id === sentenceId);
         if (!sentence) continue;
         await applySessionRecord(sessionKey, `${gameId}:${sentenceId}`, () =>
-          applyProgressPatch(sentenceId, getSentenceGameCompletionPatch(sentence, gameId, nowIso)),
+          applySentenceGameEvent(sessionKey, gameId, 'completion', sentenceId, false),
         );
       }
-      if (sessionKey) appliedSessionRecords.current.delete(sessionKey);
     },
-    [applyProgressPatch, applySessionRecord],
+    [applySentenceGameEvent, applySessionRecord],
   );
 
   const updateSentenceStatus = useCallback(
