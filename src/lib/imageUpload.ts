@@ -28,13 +28,14 @@ export async function uploadWordImage(userId: string, file: File): Promise<strin
   return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 }
 
-// Cümle görselleri aynı bucket'ın sentences/ klasörüne yüklenir; kelime
-// görsel yükleme fonksiyonuna bağımlılığı yoktur.
+// Cümle görselleri, kelime görselleriyle aynı sahiplik politikasından geçer:
+// yolun ilk klasörü kullanıcı kimliği olmalıdır. Cümleler ayrıca sentences/
+// alt klasöründe tutulur → "{userId}/sentences/{uuid}.{ext}".
 export async function uploadSentenceImage(userId: string, file: File): Promise<string> {
-  const path = `sentences/${userId}/${crypto.randomUUID()}.${EXTENSIONS[file.type]}`;
+  const path = `${userId}/sentences/${crypto.randomUUID()}.${EXTENSIONS[file.type] ?? 'png'}`;
   const { error } = await supabase.storage
     .from(BUCKET)
     .upload(path, file, { contentType: file.type, cacheControl: '3600' });
-  if (error) throw error;
+  if (error) throw new Error('Görsel yüklenemedi: ' + (error.message || 'bilinmeyen hata'));
   return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 }

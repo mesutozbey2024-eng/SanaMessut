@@ -58,6 +58,8 @@ interface SentenceContextValue {
   toggleSentenceFavorite: (id: string, isFavorite: boolean) => Promise<void>;
   recordSentenceAnswers: (gameId: SentenceQuizGameId, answers: { sentenceId: string; correct: boolean }[], sessionKey?: string) => Promise<void>;
   recordSentenceGameCompletion: (gameId: SentenceGameId, sentenceIds: string[], sessionKey?: string) => Promise<void>;
+  copySentences: (sentenceIds: string[], targetListId: string | null) => Promise<number>;
+  replaceSentences: (pairs: { sourceId: string; targetId: string }[], targetListId: string | null, action: 'copy' | 'move') => Promise<void>;
   insertSentences: (
     rows: SentenceFormValues[],
     onProgress: (done: number) => void,
@@ -548,6 +550,107 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
     [updateSentenceRow],
   );
 
+  // Kelime tarafındaki copyWords karşılığı: cümlenin tüm içerik ve öğrenme
+  // alanları korunarak yeni bir kayıt oluşturulur; orijinal değişmez.
+  const sentenceCopyPayload = (sentence: Sentence, targetListId: string | null, nowIso: string): Sentence => ({
+    id: crypto.randomUUID(),
+    finnish: sentence.finnish,
+    turkish: sentence.turkish,
+    list_id: targetListId,
+    grammar_note: sentence.grammar_note,
+    focus_expression: sentence.focus_expression,
+    image_url: sentence.image_url,
+    image_source: sentence.image_source,
+    image_credit: sentence.image_credit,
+    is_favorite: sentence.is_favorite,
+    learning_status: sentence.learning_status,
+    learning_status_manual: sentence.learning_status_manual,
+    completed_game_types: [...sentence.completed_game_types],
+    game_progress: { ...sentence.game_progress },
+    correct_count: sentence.correct_count,
+    wrong_count: sentence.wrong_count,
+    review_count: sentence.review_count,
+    learned_at: sentence.learned_at,
+    last_studied_at: sentence.last_studied_at,
+    deleted_at: null,
+    created_at: nowIso,
+    updated_at: nowIso,
+  });
+
+  const copySentences = useCallback(
+    async (sentenceIds: string[], targetListId: string | null): Promise<number> => {
+      const nowIso = new Date().toISOString();
+      const sources = sentencesRef.current.filter((s) => sentenceIds.includes(s.id) && s.deleted_at === null);
+      if (sources.length === 0) return 0;
+      const payloads = sources.map((sentence) => sentenceCopyPayload(sentence, targetListId, nowIso));
+      const { error } = await supabase.from('sentences').insert(
+        payloads.map(({ id, ...rest }) => ({ ...rest, id })),
+      );
+      const created = payloads;
+      const commit = () => {
+        const next = [...sentencesRef.current, ...created];
+        setSentencesState(next);
+        persistLocal(listsRef.current, next);
+      };
+      if (!error) return created.length;
+      if (!isConnectionError(error)) throw new Error(describePermanentError(error));
+      for (const record of created) queueMutation('sentence', 'insert', record.id, { ...sentenceTablePayload({
+        finnish: record.finnish,
+        turkish: record.turkish,
+        list_id: record.list_id,
+        grammar_note: record.grammar_note,
+        focus_expression: record.focus_expression,
+        image_url: record.image_url,
+        image_source: record.image_source,
+        image_credit: record.image_credit,
+      }), created_at: nowIso, updated_at: nowIso });
+      commit();
+      return created.length;
+    },
+    [persistLocal, queueMutation, setSentencesState],
+  );
+
+  // Kelime tarafındaki replaceWords karşılığı: hedefteki mükerrer cümlenin içeriği
+  // kaynak cümleyle değiştirilir. action 'move' ise kaynak geri dönüşüm kutusuna gider.
+  const replaceSentences = useCallback(
+    async (
+      pairs: { sourceId: string; targetId: string }[],
+      targetListId: string | null,
+      action: 'copy' | 'move',
+    ) => {
+      const nowIso = new Date().toISOString();
+      for (const pair of pairs) {
+        const source = sentencesRef.current.find((s) => s.id === pair.sourceId);
+        const target = sentencesRef.current.find((s) => s.id === pair.targetId);
+        if (!source || !target || source.id === target.id) continue;
+        const payload = {
+          finnish: source.finnish,
+          turkish: source.turkish,
+          list_id: targetListId,
+          grammar_note: source.grammar_note,
+          focus_expression: source.focus_expression,
+          image_url: source.image_url,
+          image_source: source.image_source,
+          image_credit: source.image_credit,
+          is_favorite: source.is_favorite,
+          learning_status: source.learning_status,
+          learning_status_manual: source.learning_status_manual,
+          completed_game_types: [...source.completed_game_types],
+          game_progress: { ...source.game_progress },
+          correct_count: source.correct_count,
+          wrong_count: source.wrong_count,
+          review_count: source.review_count,
+          learned_at: source.learned_at,
+          last_studied_at: source.last_studied_at,
+          updated_at: nowIso,
+        };
+        await updateSentenceRow(target.id, payload);
+        if (action === 'move') await updateSentenceRow(source.id, { deleted_at: nowIso });
+      }
+    },
+    [updateSentenceRow],
+  );
+
   // Oturum bazında idempotent kayıt: aynı oyun oturumu tekrar denendiğinde
   // başarıyla işlenmiş cevaplar sayaçları ikinci kez artırmaz.
   const appliedSessionRecords = useRef(new Map<string, Set<string>>());
@@ -722,12 +825,14 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
       toggleSentenceFavorite,
       recordSentenceAnswers,
       recordSentenceGameCompletion,
+      copySentences,
+      replaceSentences,
       insertSentences,
     }),
     [
-      addSentenceList, allSentences, deleteSentence, deleteSentenceList, deletedSentences, insertSentences,
+      addSentenceList, allSentences, copySentences, deleteSentence, deleteSentenceList, deletedSentences, insertSentences,
       isLoading, loadError, permanentlyDeleteSentence, permanentlyDeleteSentences, recordSentenceAnswers,
-      recordSentenceGameCompletion, reloadSentences, renameSentenceList, reorderSentenceLists, restoreSentence,
+      recordSentenceGameCompletion, reloadSentences, renameSentenceList, reorderSentenceLists, replaceSentences, restoreSentence,
       saveSentence, sentenceLists, sentences, toggleSentenceFavorite, updateSentenceStatus,
     ],
   );
