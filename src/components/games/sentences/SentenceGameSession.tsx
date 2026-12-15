@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Check, Eye, FlipHorizontal2, Heart, Pause, Play, RotateCcw, SkipBack, SkipForward, Undo2, Volume2, X } from 'lucide-react';
+import { ArrowRight, Check, Eye, FlipHorizontal2, Heart, Pause, Pencil, Play, RotateCcw, SkipBack, SkipForward, Undo2, Volume2, X } from 'lucide-react';
 import GameTopBar from '@/components/games/GameTopBar';
 import SentenceGameResults from '@/components/games/sentences/SentenceGameResults';
 import FlashcardStatusPicker from '@/components/games/FlashcardStatusPicker';
 import SpeakButton from '@/components/SpeakButton';
+import SentenceFormModal from '@/components/SentenceFormModal';
 import SentenceCardImage from '@/components/games/sentences/SentenceCardImage';
 import SentenceGameShell, {
   SentenceGameBackButton,
@@ -97,6 +98,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   const [remainingTokens, setRemainingTokens] = useState<string[]>([]);
   const [orderResult, setOrderResult] = useState<boolean | null>(null);
   const [isRevealed, setIsRevealed] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
   const [flippedIds, setFlippedIds] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -420,6 +422,14 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
             <SpeakButton text={current.finnish} language="fi" label="Fince cümleyi dinle" />
             <button
               type="button"
+              onClick={() => setIsEditing(true)}
+              aria-label="Cümleyi düzenle"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-blue-700"
+            >
+              <Pencil className="h-4.5 w-4.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
               onClick={flipCard}
               aria-label={isFlipped ? 'Fince cümleyi göster' : 'Cümle anlamını göster'}
               aria-pressed={isFlipped}
@@ -433,7 +443,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
     );
   }
 
-  // 6. Cümledeki Eksik Kelimeyi Bul (yalnızca geçerli odak ifadeli cümleler kuyruğa alınır).
+  // 2. Cümledeki Eksik Kelimeyi Bul (yalnızca geçerli odak ifadeli cümleler kuyruğa alınır).
   if (gameId === 'sentence-fill-blank' && blankQuestion && blankOptions) {
     return (
       <SentenceGameShell

@@ -151,7 +151,7 @@ export default function SentenceGamesPage() {
     const hasNextGame = getNextGameId(activeGame.gameId) !== null;
     const sessionKey = `${activeGame.gameId}-${activeGame.attempt}`;
     return (
-      <div className="fixed inset-0 z-40 h-[100dvh] w-full overflow-hidden overscroll-none">
+      <div className="fixed inset-0 z-40 h-[100dvh] w-full overflow-hidden overscroll-none bg-slate-50">
         <SentenceGameSession
           key={sessionKey}
           gameId={activeGame.gameId}
