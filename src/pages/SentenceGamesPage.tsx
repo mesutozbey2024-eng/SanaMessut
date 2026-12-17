@@ -14,7 +14,7 @@ import {
   SENTENCE_GAME_DEFINITIONS,
   getNextSentenceGameDefinition,
 } from '@/lib/games/sentenceGameDefinitions';
-import { isSentenceGameWrong, getSentenceProgress, getSentenceGameProgress } from '@/lib/sentences';
+import { isSentenceGameWrong, getSentenceProgress, getSentenceGameProgress, sortSentences } from '@/lib/sentences';
 import { getPlayableSentencePool } from '@/lib/games/sentencePool';
 import type { SentenceGameId } from '@/lib/sentences';
 import type { Sentence } from '@/lib/sentences';
@@ -110,7 +110,7 @@ export default function SentenceGamesPage() {
     } else if (config.order === 'turkish') {
       pool = [...pool].sort((a, b) => a.turkish.localeCompare(b.turkish, 'tr-TR'));
     } else if (config.order === 'added') {
-      pool = [...pool].sort((a, b) => a.created_at.localeCompare(b.created_at));
+      pool = sortSentences(pool, 'added');
     }
     return pool;
   }, [sentences, config]);

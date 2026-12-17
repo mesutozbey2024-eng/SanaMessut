@@ -63,6 +63,9 @@ export interface Sentence {
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
+  // Toplu eklenen satırlar aynı created_at'i paylaşır; eklenme sırası bu
+  // veritabanı üretimli sütunla kararlı hale gelir.
+  added_seq?: number | null;
 }
 
 export interface SentenceFormValues {
@@ -275,7 +278,16 @@ export function sortSentences(sentences: Sentence[], order: SentenceOrder): Sent
       [result[i], result[j]] = [result[j], result[i]];
     }
   } else {
-    result.sort((a, b) => a.created_at.localeCompare(b.created_at));
+    // added_seq (veritabanı üretimli eklenme sırası) varsa onunla, yoksa
+    // created_at + id ile kararlı sıralanır.
+    result.sort((a, b) => {
+      if (a.added_seq != null && b.added_seq != null) return a.added_seq - b.added_seq;
+      if (a.added_seq != null) return 1;
+      if (b.added_seq != null) return -1;
+      const byCreated = a.created_at.localeCompare(b.created_at);
+      if (byCreated !== 0) return byCreated;
+      return a.id.localeCompare(b.id);
+    });
   }
   return result;
 }

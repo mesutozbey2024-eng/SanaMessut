@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Check, Eye, FlipHorizontal2, Heart, Pause, Pencil, Play, RotateCcw, SkipBack, SkipForward, Undo2, Volume2, X } from 'lucide-react';
+import { ArrowRight, Check, Eye, FlipHorizontal2, Heart, Pause, Pencil, Play, RotateCcw, SkipBack, SkipForward, Volume2, X } from 'lucide-react';
 import GameTopBar from '@/components/games/GameTopBar';
+import LetterSlots from '@/components/games/questions/LetterSlots';
 import SentenceGameResults from '@/components/games/sentences/SentenceGameResults';
 import FlashcardStatusPicker from '@/components/games/FlashcardStatusPicker';
 import SentenceSpeakButton from '@/components/SentenceSpeakButton';
@@ -92,8 +93,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   const [finished, setFinished] = useState(false);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [wasCorrect, setWasCorrect] = useState(false);
-  const [typed, setTyped] = useState('');
-  const [typedResult, setTypedResult] = useState<boolean | null>(null);
+  const [typedRevealedCount, setTypedRevealedCount] = useState(0);
   const [placedTokens, setPlacedTokens] = useState<string[]>([]);
   const [remainingTokens, setRemainingTokens] = useState<string[]>([]);
   const [orderResult, setOrderResult] = useState<boolean | null>(null);
@@ -180,8 +180,7 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
   const resetQuestionState = useCallback(() => {
     setSelectedOption(null);
     setWasCorrect(false);
-    setTyped('');
-    setTypedResult(null);
+    setTypedRevealedCount(0);
     setPlacedTokens([]);
     setRemainingTokens([]);
     setOrderResult(null);
@@ -278,6 +277,29 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, gameId, finished, listening]);
+
+  // 7/8: tüm kelimeler yerleştirilince otomatik değerlendirilir ve geçilir;
+  // yerleştirilmiş kelimeye dokunmak geri alır (Geri al düğmesi yok).
+  useEffect(() => {
+    if ((gameId !== 'sentence-order-words' && gameId !== 'sentence-listen-order-words') || finished || saveError) return;
+    if (!current || isRevealed || orderResult !== null) return;
+    if (targetTokens.length === 0 || placedTokens.length !== targetTokens.length) return;
+    const correct = placedTokens.every((token, position) => token === targetTokens[position]);
+    setOrderResult(correct);
+    recordAnswer(current.id, correct);
+    continueTimerRef.current = setTimeout(goNext, AUTO_CONTINUE_MS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placedTokens, gameId, finished]);
+
+  // 9. Fince Cümleyi Yaz: tüm harfler açılınca otomatik değerlendirilir ve geçilir.
+  useEffect(() => {
+    if (gameId !== 'sentence-type-fi' || finished || saveError || !current) return;
+    const hiddenCount = [...current.finnish.normalize('NFC')].filter((char) => char.trim() !== '').length;
+    if (typedRevealedCount < hiddenCount) return;
+    recordAnswer(current.id, false);
+    continueTimerRef.current = setTimeout(goNext, AUTO_CONTINUE_MS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typedRevealedCount, gameId, finished]);
 
   // Dinleme oynatıcısının efektini yeniden tetiklememesi için onFinish
   // yeniden render'larda aynı refersta tutulur.
@@ -531,60 +553,35 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
         total={total}
         onExit={onExit}
         controls={(
-          orderResult === null ? (
-            <>
-              <SentenceGameBackButton onClick={goPrevious} disabled={index === 0} />
-              <div className="flex items-center gap-2">
-                {!isRevealed && (
-                  <SentenceGameSecondaryButton
-                    onClick={() => {
-                      if (!current) return;
-                      setPlacedTokens(targetTokens);
-                      setRemainingTokens([]);
-                      setOrderResult(false);
-                      setIsRevealed(true);
-                      recordAnswer(current.id, false);
-                      continueTimerRef.current = setTimeout(goNext, AUTO_CONTINUE_MS);
-                    }}
-                  >
-                    <Eye className="h-4 w-4" /> Cevabı göster
-                  </SentenceGameSecondaryButton>
-                )}
-                <SentenceGameSecondaryButton
-                  onClick={() => {
-                    setRemainingTokens((tokens) => [...tokens, ...placedTokens]);
-                    setPlacedTokens([]);
-                  }}
-                  disabled={placedTokens.length === 0}
-                >
-                  <Undo2 className="h-4 w-4" /> Geri al
-                </SentenceGameSecondaryButton>
-                <SentenceGamePrimaryButton
-                  onClick={() => {
-                    if (!current || placedTokens.length !== targetTokens.length || orderResult !== null) return;
-                    const correct = placedTokens.every((token, position) => token === targetTokens[position]);
-                    setOrderResult(correct);
-                    setIsRevealed(false);
-                    recordAnswer(current.id, correct);
-                    continueTimerRef.current = setTimeout(goNext, AUTO_CONTINUE_MS);
-                  }}
-                  disabled={placedTokens.length !== targetTokens.length}
-                >
-                  Kontrol et
-                </SentenceGamePrimaryButton>
-              </div>
-            </>
-          ) : (
-            <>
-              <SentenceGameBackButton onClick={goPrevious} disabled={index === 0} />
-              <SentenceGamePrimaryButton onClick={goNext}>
-                {index + 1 >= total ? 'Bitir' : 'Devam'}
-              </SentenceGamePrimaryButton>
-            </>
-          )
+          <>
+            <SentenceGameBackButton onClick={goPrevious} disabled={index === 0} />
+            {!isRevealed && orderResult === null && (
+              <SentenceGameSecondaryButton
+                onClick={() => {
+                  if (!current) return;
+                  if (continueTimerRef.current) clearTimeout(continueTimerRef.current);
+                  setPlacedTokens(targetTokens);
+                  setRemainingTokens([]);
+                  setOrderResult(false);
+                  setIsRevealed(true);
+                  recordAnswer(current.id, false);
+                  continueTimerRef.current = setTimeout(goNext, AUTO_CONTINUE_MS);
+                }}
+              >
+                <Eye className="h-4 w-4" /> Cevabı göster
+              </SentenceGameSecondaryButton>
+            )}
+          </>
         )}
       >
         <div className="desktop-game-scale flex h-full flex-col items-center justify-start gap-5 overflow-y-auto">
+          {gameId === 'sentence-listen-order-words' && (
+            <SentenceCardImage
+              src={current.image_url}
+              alt=""
+              className="aspect-square w-full max-w-[240px] rounded-2xl"
+            />
+          )}
           {gameId === 'sentence-listen-order-words' && (
             <button
               type="button"
@@ -645,8 +642,14 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
     );
   }
 
-  // 9. Fince Cümleyi Yaz: doğru/yanlış fark etmeksizin sonuç gösterilir, Sonraki ile ilerlenir.
+  // 9. Fince Cümleyi Yaz: kelime oyunlarındaki harf çizgili alan; her Cevabı
+  // göster basışı bir harf açar, tüm harfler açılınca otomatik geçilir.
   if (gameId === 'sentence-type-fi') {
+    const typeChars = [...current.finnish.normalize('NFC')];
+    const typeHiddenIndexes = typeChars.flatMap((char, charIndex) => (char.trim() === '' ? [] : [charIndex]));
+    const typeValues = typeHiddenIndexes.map((_, slot) => (slot < typedRevealedCount ? typeChars[typeHiddenIndexes[slot]] : null));
+    const allRevealed = typedRevealedCount >= typeHiddenIndexes.length;
+
     return (
       <SentenceGameShell
         title={title}
@@ -654,66 +657,36 @@ export default function SentenceGameSession({ gameId, title, sentences, onExit, 
         total={total}
         onExit={onExit}
         controls={(
-          typedResult === null ? (
-            <>
-              <SentenceGameBackButton onClick={goPrevious} disabled={index === 0} />
-              <div className="flex items-center gap-2">
-                <SentenceGameSecondaryButton
-                  onClick={() => {
-                    if (!current || typedResult !== null) return;
-                    setTyped(current.finnish);
-                    setTypedResult(false);
-                    setIsRevealed(true);
-                    setAnswers([...answersRef.current, { sentenceId: current.id, correct: false }]);
-                    continueTimerRef.current = setTimeout(goNext, AUTO_CONTINUE_MS);
-                  }}
-                >
-                  <Eye className="h-4 w-4" /> Cevabı göster
-                </SentenceGameSecondaryButton>
-                <SentenceGamePrimaryButton
-                onClick={() => {
-                  if (!current || typedResult !== null || typed.trim() === '') return;
-                  const correct = normalizeTyped(typed) === normalizeTyped(current.finnish);
-                  setTypedResult(correct);
-                  setIsRevealed(false);
-                  const nextAnswers = [...answersRef.current, { sentenceId: current.id, correct }];
-                  setAnswers(nextAnswers);
-                  continueTimerRef.current = setTimeout(goNext, AUTO_CONTINUE_MS);
-                }}
-                disabled={typed.trim() === ''}
-                >
-                  Kontrol et
-                </SentenceGamePrimaryButton>
-              </div>
-            </>
-          ) : (
-            <>
-              <SentenceGameBackButton onClick={goPrevious} disabled={index === 0} />
-              <SentenceGamePrimaryButton onClick={goNext}>
-                {index + 1 >= total ? 'Bitir' : 'Sonraki'}
-              </SentenceGamePrimaryButton>
-            </>
-          )
+          <>
+            <SentenceGameBackButton onClick={goPrevious} disabled={index === 0} />
+            {!allRevealed && (
+              <SentenceGameSecondaryButton
+                onClick={() => setTypedRevealedCount((count) => Math.min(count + 1, typeHiddenIndexes.length))}
+              >
+                <Eye className="h-4 w-4" /> Cevabı göster
+              </SentenceGameSecondaryButton>
+            )}
+          </>
         )}
       >
         <div className="desktop-game-scale flex h-full flex-col items-center justify-start gap-5 overflow-y-auto">
           <p className="max-w-xl break-words text-center text-lg font-semibold leading-relaxed text-slate-900">{current.turkish}</p>
-          <textarea
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            disabled={typedResult !== null}
-            rows={3}
-            enterKeyHint="done"
-            placeholder="Fince cümleyi yazın..."
-            className="w-full max-w-xl resize-y rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-          />
-          {typedResult !== null && (
-            <div className={`w-full max-w-xl space-y-2 rounded-2xl border p-4 text-sm font-semibold ${typedResult ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-rose-200 bg-rose-50 text-rose-800'}`}>
+          <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <LetterSlots
+              chars={typeChars}
+              hiddenIndexes={typeHiddenIndexes}
+              values={typeValues}
+              tone={allRevealed ? 'revealed' : 'default'}
+              errorSlot={null}
+            />
+          </div>
+          {allRevealed && (
+            <div className="w-full max-w-xl space-y-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-800">
               <p className="flex items-center gap-1.5">
-                {typedResult ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />}
-                {typedResult ? 'Doğru!' : 'Doğru cevap:'}
+                <X className="h-4 w-4" />
+                Cevap gösterildi
               </p>
-              {!typedResult && <p className="break-words font-bold text-slate-900">{current.finnish}</p>}
+              <p className="break-words font-bold text-slate-900">{current.finnish}</p>
               <SentenceSpeakButton text={current.finnish} label="Fince cümleyi dinle" />
             </div>
           )}
@@ -919,6 +892,11 @@ function SentencePairPlayerGame({
       )}
     >
       <div className="desktop-game-scale flex h-full flex-col items-center justify-start gap-6 overflow-y-auto">
+        <SentenceCardImage
+          src={sentence.image_url}
+          alt=""
+          className="aspect-square w-full max-w-xs rounded-2xl"
+        />
         <div className="w-full max-w-xl rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-sm">
           <p className="break-words text-lg font-semibold leading-relaxed text-slate-900">
             {gameId === 'sentence-listen-fi-tr' ? sentence.finnish : sentence.turkish}
@@ -962,13 +940,6 @@ function SentencePairPlayerGame({
             className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 transition hover:text-slate-900"
           >
             <RotateCcw className="h-4 w-4" /> Listenin başına dön
-          </button>
-          <button
-            type="button"
-            onClick={replayCurrent}
-            className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 transition hover:text-slate-900"
-          >
-            <Volume2 className="h-4 w-4" /> Cümleyi tekrar oku
           </button>
         </div>
         <p className="text-xs font-semibold text-slate-500">
