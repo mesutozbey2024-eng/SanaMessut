@@ -67,10 +67,6 @@ function tokenizeSentence(sentence: string): string[] {
   return sentence.split(/\s+/).filter((token) => token.length > 0);
 }
 
-function normalizeTyped(text: string): string {
-  return text.trim().toLocaleLowerCase('fi-FI').replace(/\s+/g, ' ').replace(/[.,!?;:]+$/g, '');
-}
-
 export default function SentenceGameSession({ gameId, title, sentences, onExit, onNext, onRetryWrong, listeningSettings }: SentenceGameSessionProps) {
   // Dinleme oyunlarında bağımsız cümle dinleme ayarları kullanılır; tanımsızsa makul varsayılanlar geçerlidir.
   const listening = useMemo<SentenceListeningSettings>(() => listeningSettings ?? {

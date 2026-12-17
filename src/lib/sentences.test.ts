@@ -32,6 +32,7 @@ function makeSentence(overrides: Partial<Sentence> = {}): Sentence {
     deleted_at: null,
     created_at: NOW,
     updated_at: NOW,
+    added_seq: null,
     ...overrides,
   };
 }

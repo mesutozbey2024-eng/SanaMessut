@@ -133,7 +133,7 @@ export function SentenceProvider({ children }: { children: ReactNode }) {
     let from = 0;
     const rows: T[] = [];
     for (;;) {
-      // Cümleler için added_seq (eklenme sırası)Birincil sıra; liste tablosunda sütun yok.
+      // Cümleler için added_seq (eklenme sırası) birincil sıra; liste tablosunda sütun yok.
       const base = supabase.from(table).select('*');
       const ordered = table === 'sentences' ? base.order('added_seq', { nullsFirst: false }).order('created_at').order('id') : base.order('created_at');
       const { data, error } = await ordered.range(from, from + pageSize - 1);
